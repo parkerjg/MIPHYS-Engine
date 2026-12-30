@@ -1,0 +1,49 @@
+--- a/runtime/web_batch.py
++++ b/runtime/web_batch.py
+@@ -36,7 +36,7 @@
+     return data
+ 
+ 
+-def run(w, config, progress):
++def run(w, config, progress, *, workspace=ROOT, trace=False):
+     stages = config['stages']
+     first = Path(stages[0]['folder'])
+     initial = load(first/'execution.json')
+@@ -92,16 +92,16 @@
+         gc.collect()
+         if not w.rank:
+             progress.update(index=index,stage=label,updated=time.time())
+-            atomic(ROOT/'batch-status.json',progress)
++            atomic(workspace/'batch-status.json',progress)
+             print(label,mode,flush=True)
+         os.chdir(folder)
+         barrier(w)
+         if mode=='onfly':io_audit.begin()
+         if session:session.begin(label)
+     def finish(label):
+-        if mode=='onfly':io_audit.finish(w,ROOT,label)
++        if mode=='onfly':io_audit.finish(w,workspace,label)
+         if session:
+-            report(w,session,job,ROOT,history)
++            report(w,session,job,workspace,history)
+             if not w.rank:
+                 for key in ('geometryLoads','angularLoads','pairLoads','tableLoads','attenuationLoads'):
+                     require(sum(h[key] for h in history)<=w.size,'Resident block was reloaded '+key)
+@@ -138,7 +138,7 @@
+             if inline_source:inline.check(folder)
+         start(label,i,folder)
+         solve(SimpleNamespace(execution_plan=folder/'execution.json',build=ROOT,out=folder,
+-              mode=mode,fixture=None,trace=False,session=session,readout=readout),w)
++              mode=mode,fixture=None,trace=trace,session=session,readout=readout),w)
+         finish(label)
+         if not w.rank:
+             r=load(folder/'summary.json')
+@@ -166,7 +166,7 @@
+         barrier(w)
+     if not w.rank:
+         progress.update(stage='complete',updated=time.time(),measuredSha=measured)
+-        atomic(ROOT/'batch-status.json',progress)
++        atomic(workspace/'batch-status.json',progress)
+     barrier(w)
+ 
+ 

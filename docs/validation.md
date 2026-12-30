@@ -1,0 +1,42 @@
+# v0.1 numerical qualification
+
+Local Linux tests used Python 3.12.16, NumPy 2.3.5, SciPy 1.17.0, Matplotlib 3.10.8, GCC 14.2.0 and Open MPI 5.0.7. The reference is the supplied source snapshot at `e69ed53cce4dc4bf0d26dd34eac1cec6942983e4`. These results characterize the fixtures below. Full ACR, distributed BR200 performance, memory limits and every correction combination need separate qualification.
+
+## Reproduce the standalone checks
+
+After building, run these commands from the repository root. The final two require four available MPI slots.
+
+```bash
+python -m unittest discover -s tests -v
+python tests/qualify.py
+python tests/qualify.py --expected --ranks 1
+python tests/static_crystal_mpi.py runtime --compare12 --without-crystals --expected
+python tests/static_crystal_mpi.py runtime --randoms --rates
+```
+
+The first suite contains five checks for physical counts, exposure normalization, material-specific positron range, the range transpose and changed background inputs. All five passed. The qualification script creates temporary cases and removes them on exit. For a persistent example use the commands in the README.
+
+## Results on the 96-crystal fixture
+
+The geometric scanner uses 16 finite-face samples per pair. The dense check uses the same verified V2 geometry coefficients and counting stream. It constructs a dense matrix, applies exposure to that matrix and computes its own projection, transpose, sensitivity and OSEM updates. The engine divides the measured data by exposure. The check compares all eight sensitivities and all 24 updates, including predictions communicated for occupied bins and the backprojected numerators. Arrays are compared with relative tolerance 2 × 10⁻¹¹ and absolute tolerance 2 × 10⁻¹². No noise tolerance is used for the seeded integer blocks.
+
+| Input | Mode | Max absolute image difference vs dense reference over 24 updates | Max absolute image difference vs Conventional over 24 updates |
+| --- | --- | ---: | ---: |
+| Sampled, two ranks | Conventional | 7.105 × 10⁻¹⁴ | 0 |
+| Sampled, two ranks | UltraFast | 7.105 × 10⁻¹⁴ | 0 |
+| Sampled, two ranks | On-the-fly | 1.386 × 10⁻¹³ | 1.812 × 10⁻¹³ |
+| Expected, one rank | Conventional | 5.684 × 10⁻¹⁴ | 0 |
+| Expected, one rank | UltraFast | 5.684 × 10⁻¹⁴ | 0 |
+| Expected, one rank | On-the-fly | 1.776 × 10⁻¹³ | 1.492 × 10⁻¹³ |
+
+All sampled runs yielded 64,893 coincidences. The expectation was 64,916.7778264. The Conventional test launched reconstruction with the activity array withheld. The UltraFast test checked that geometry was loaded once per rank and retained through inline reconstruction. The on-the-fly audit reported zero stored coefficient opens. The suite also rejected a mismatched readout path and reuse of completed output folders.
+
+## Separate four-rank operator tests
+
+The adapted upstream static-crystal test uses a separate small synthetic detector and supplied response probabilities. It compares the extracted acquisition and solver routines with a dense calculation. Directional #12 corrected and uncorrected reconstructions passed for both Conventional and UltraFast with one shared acquisition, four reconstructions and 24 updates each. The second configuration with randoms and electronics rate effects passed six reconstructions of one realization. These are numerical regression checks. The synthetic probabilities do not establish physical detector accuracy.
+
+## Comparison to the original HD deployment code
+
+A separate integration harness staged the original and extracted releases using their respective PHP batch launchers. Local MPI replaced the scheduler launch. Both used the same two-rank UltraFast input and two inline reconstructions. Measurement identities and detector blocks agreed, and the three NIfTI images from each reconstruction matched byte for byte. Both reconstructions reported zero geometry reloads after acquisition. The original HD solver's traced output and the standalone CLI agreed exactly on all eight sensitivities, all 24 image updates and numerators, and the transmitted prediction arrays. This comparison requires the original source snapshot. It is separate from the self-contained checks above.
+
+Before reporting speed or full-scanner equivalence, match the frozen experiment, scanner artifacts, CPU type, compiler, MPI layout and caches. Record acquisition checksums, correction settings, iteration images, setup time, memory and warm subset timings. Keep trace runs separate from performance measurements.

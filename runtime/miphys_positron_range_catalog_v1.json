@@ -1,0 +1,1583 @@
+{
+  "created_utc": "2026-10-26",
+  "default_backend": "peneasy-2024",
+  "elements": {
+    "Al": {
+      "Z": 13,
+      "Z_over_A": 0.48181
+    },
+    "Ar": {
+      "Z": 18,
+      "Z_over_A": 0.45059
+    },
+    "C": {
+      "Z": 6,
+      "Z_over_A": 0.49954
+    },
+    "Ca": {
+      "Z": 20,
+      "Z_over_A": 0.49903
+    },
+    "Cl": {
+      "Z": 17,
+      "Z_over_A": 0.47951
+    },
+    "F": {
+      "Z": 9,
+      "Z_over_A": 0.47372
+    },
+    "Fe": {
+      "Z": 26,
+      "Z_over_A": 0.46556
+    },
+    "H": {
+      "Z": 1,
+      "Z_over_A": 0.99212
+    },
+    "I": {
+      "Z": 53,
+      "Z_over_A": 0.41764
+    },
+    "K": {
+      "Z": 19,
+      "Z_over_A": 0.48595
+    },
+    "Mg": {
+      "Z": 12,
+      "Z_over_A": 0.49373
+    },
+    "N": {
+      "Z": 7,
+      "Z_over_A": 0.49976
+    },
+    "Na": {
+      "Z": 11,
+      "Z_over_A": 0.47847
+    },
+    "O": {
+      "Z": 8,
+      "Z_over_A": 0.50002
+    },
+    "P": {
+      "Z": 15,
+      "Z_over_A": 0.48428
+    },
+    "S": {
+      "Z": 16,
+      "Z_over_A": 0.49897
+    },
+    "Si": {
+      "Z": 14,
+      "Z_over_A": 0.49848
+    },
+    "Zn": {
+      "Z": 30,
+      "Z_over_A": 0.45879
+    }
+  },
+  "elements_source": "https://physics.nist.gov/PhysRefData/XrayMassCoef/tab1.html",
+  "isotopes": {
+    "C11": {
+      "beta_plus_yield_per_decay_rounded_reference_only": 0.997,
+      "branches": [
+        {
+          "endpoint_keV": 960,
+          "mean_energy_keV": 385,
+          "transition": "allowed",
+          "weight_published": 1.0,
+          "weight_used": 1.0
+        }
+      ],
+      "mass_number": 11,
+      "parent_Z": 6,
+      "source": "https://doi.org/10.1088/1361-6560/adf591; Table 1"
+    },
+    "Cu64": {
+      "beta_plus_yield_per_decay_rounded_reference_only": 0.175,
+      "branches": [
+        {
+          "endpoint_keV": 653,
+          "mean_energy_keV": 278,
+          "transition": "allowed",
+          "weight_published": 1.0,
+          "weight_used": 1.0
+        }
+      ],
+      "mass_number": 64,
+      "parent_Z": 29,
+      "source": "https://doi.org/10.1088/1361-6560/adf591; Table 1"
+    },
+    "F18": {
+      "beta_plus_yield_per_decay_rounded_reference_only": 0.968,
+      "branches": [
+        {
+          "endpoint_keV": 633,
+          "mean_energy_keV": 250,
+          "transition": "allowed",
+          "weight_published": 1.0,
+          "weight_used": 1.0
+        }
+      ],
+      "mass_number": 18,
+      "parent_Z": 9,
+      "source": "https://doi.org/10.1088/1361-6560/adf591; Table 1"
+    },
+    "Ga68": {
+      "branches": [
+        {
+          "endpoint_keV": 821,
+          "mean_energy_keV": 352,
+          "transition": "allowed",
+          "weight_published": 0.014,
+          "weight_used": 0.014
+        },
+        {
+          "endpoint_keV": 1899,
+          "mean_energy_keV": 836,
+          "transition": "allowed",
+          "weight_published": 0.986,
+          "weight_used": 0.986
+        }
+      ],
+      "mass_number": 68,
+      "parent_Z": 31,
+      "source": "https://doi.org/10.1088/1361-6560/adf591; Table 1 and Algorithm 2; betaplus.py at pinned commit",
+      "unresolved_branch_probability_assigned_to_smallest": 0.0
+    },
+    "I124": {
+      "branches": [
+        {
+          "endpoint_keV": 812,
+          "mean_energy_keV": 367,
+          "transition": "first-forbidden nonunique",
+          "weight_published": 0.013,
+          "weight_used": 0.014
+        },
+        {
+          "endpoint_keV": 1535,
+          "mean_energy_keV": 687,
+          "transition": "first-forbidden nonunique",
+          "weight_published": 0.515,
+          "weight_used": 0.515
+        },
+        {
+          "endpoint_keV": 2138,
+          "mean_energy_keV": 974,
+          "transition": "first-forbidden unique",
+          "weight_published": 0.471,
+          "weight_used": 0.471
+        }
+      ],
+      "mass_number": 124,
+      "parent_Z": 53,
+      "source": "https://doi.org/10.1088/1361-6560/adf591; Table 1 and Algorithm 2; betaplus.py at pinned commit",
+      "unresolved_branch_probability_assigned_to_smallest": 0.0010000000000000009
+    },
+    "N13": {
+      "beta_plus_yield_per_decay_rounded_reference_only": 0.998,
+      "branches": [
+        {
+          "endpoint_keV": 1198,
+          "mean_energy_keV": 492,
+          "transition": "allowed",
+          "weight_published": 1.0,
+          "weight_used": 1.0
+        }
+      ],
+      "mass_number": 13,
+      "parent_Z": 7,
+      "source": "https://doi.org/10.1088/1361-6560/adf591; Table 1"
+    },
+    "O15": {
+      "beta_plus_yield_per_decay_rounded_reference_only": 0.999,
+      "branches": [
+        {
+          "endpoint_keV": 1732,
+          "mean_energy_keV": 735,
+          "transition": "allowed",
+          "weight_published": 1.0,
+          "weight_used": 1.0
+        }
+      ],
+      "mass_number": 15,
+      "parent_Z": 8,
+      "source": "https://doi.org/10.1088/1361-6560/adf591; Table 1"
+    },
+    "Rb82": {
+      "branches": [
+        {
+          "endpoint_keV": 2605,
+          "mean_energy_keV": 1169,
+          "transition": "allowed",
+          "weight_published": 0.136,
+          "weight_used": 0.14300000000000002
+        },
+        {
+          "endpoint_keV": 3382,
+          "mean_energy_keV": 1536,
+          "transition": "allowed",
+          "weight_published": 0.857,
+          "weight_used": 0.857
+        }
+      ],
+      "mass_number": 82,
+      "parent_Z": 37,
+      "source": "https://doi.org/10.1088/1361-6560/adf591; Table 1 and Algorithm 2; betaplus.py at pinned commit",
+      "unresolved_branch_probability_assigned_to_smallest": 0.007000000000000006
+    }
+  },
+  "known_source_issues": [
+    "Paper Table 5 lung coefficients repeat bone values. Direct material-specific repository branch fits are used instead; paper lung coefficients are not imported.",
+    "Paper/notebook effective-density scaling differs from composition-weighted sum(w_Z * Z/A). Custom-material estimates use the latter from NIST and do not claim exact reproduction of the paper's 1.43 bone factor.",
+    "Repository mixture notebook rounds branch percentages to integers. This catalog uses Table 1 precision with residual assigned to the smallest branch, as described in Algorithm 2.",
+    "Source notebooks remove outlier tracks using an empirical range threshold. Validation is against those released, filtered samples; rare long-displacement tails are not independently established.",
+    "Published coefficients are rounded to three decimal places; no unreported coefficient precision is invented."
+  ],
+  "limitations": [
+    "No heterogeneous interface transport or magnetic-field dependence.",
+    "No detector blur, non-collinearity, attenuation, scatter, randoms or positron-yield scaling in these kernels.",
+    "Below the minimum fitted radius the analytic continuation is an extrapolation, not separately validated microphysics.",
+    "Analytic tails beyond the sampled distribution are extrapolations.",
+    "Electron-density scaling is an approximation. Arbitrary material composition alone does not establish its physical accuracy.",
+    "Benchmark against source MC data is not independent experimental validation or validation of MIPHYS image quantification."
+  ],
+  "materials": {
+    "adipose_icru44": {
+      "density_g_cm3": 0.95,
+      "electron_density_proxy_mol_cm3": 0.5279980585,
+      "mass_fractions": {
+        "C": 0.598,
+        "Cl": 0.001,
+        "H": 0.114,
+        "N": 0.007,
+        "Na": 0.001,
+        "O": 0.278,
+        "S": 0.001
+      },
+      "name": "Adipose tissue (ICRU-44)",
+      "note": "Material data are sourced; range kernel is an electron-density-scaled estimate, not a direct fit.",
+      "relative_electron_density": 0.9512055366943556,
+      "source": "https://physics.nist.gov/PhysRefData/XrayMassCoef/tab2.html"
+    },
+    "blood_icru44": {
+      "density_g_cm3": 1.06,
+      "electron_density_proxy_mol_cm3": 0.582988658,
+      "mass_fractions": {
+        "C": 0.11,
+        "Cl": 0.003,
+        "Fe": 0.001,
+        "H": 0.102,
+        "K": 0.002,
+        "N": 0.033,
+        "Na": 0.001,
+        "O": 0.745,
+        "P": 0.001,
+        "S": 0.002
+      },
+      "name": "Whole blood (ICRU-44)",
+      "note": "Material data are sourced; range kernel is an electron-density-scaled estimate, not a direct fit.",
+      "relative_electron_density": 1.0502728758037887,
+      "source": "https://physics.nist.gov/PhysRefData/XrayMassCoef/tab2.html"
+    },
+    "bone_b100": {
+      "density_g_cm3": 1.45,
+      "electron_density_proxy_mol_cm3": 0.7647259741764999,
+      "mass_fractions": {
+        "C": 0.536944,
+        "Ca": 0.176589,
+        "F": 0.167411,
+        "H": 0.065471,
+        "N": 0.0215,
+        "O": 0.032085
+      },
+      "name": "B-100 bone-equivalent plastic",
+      "note": "Reference-study phantom plastic; NOT cortical bone.",
+      "relative_electron_density": 1.3776785141164898,
+      "source": "https://github.com/RJPaneque/PRcomp/blob/212a1da637e6ca365837b7b8db3abc87b0fc0ec4/gate/data/GateMaterials.db"
+    },
+    "brain_icru44": {
+      "density_g_cm3": 1.04,
+      "electron_density_proxy_mol_cm3": 0.5744829791999999,
+      "mass_fractions": {
+        "C": 0.145,
+        "Cl": 0.003,
+        "H": 0.107,
+        "K": 0.003,
+        "N": 0.022,
+        "Na": 0.002,
+        "O": 0.712,
+        "P": 0.004,
+        "S": 0.002
+      },
+      "name": "Brain grey/white matter (ICRU-44)",
+      "note": "Material data are sourced; range kernel is an electron-density-scaled estimate, not a direct fit.",
+      "relative_electron_density": 1.0349496210348437,
+      "source": "https://physics.nist.gov/PhysRefData/XrayMassCoef/tab2.html"
+    },
+    "cortical_bone_icru44": {
+      "density_g_cm3": 1.92,
+      "electron_density_proxy_mol_cm3": 0.9883868735999999,
+      "mass_fractions": {
+        "C": 0.155,
+        "Ca": 0.225,
+        "H": 0.034,
+        "Mg": 0.002,
+        "N": 0.042,
+        "Na": 0.001,
+        "O": 0.435,
+        "P": 0.103,
+        "S": 0.003
+      },
+      "name": "Cortical bone (ICRU-44)",
+      "note": "Material data are sourced; range kernel is an electron-density-scaled estimate, not a direct fit.",
+      "relative_electron_density": 1.7806108401899436,
+      "source": "https://physics.nist.gov/PhysRefData/XrayMassCoef/tab2.html"
+    },
+    "lung_icrp_0p30": {
+      "density_g_cm3": 0.3,
+      "electron_density_proxy_mol_cm3": 0.16489441314,
+      "mass_fractions": {
+        "C": 0.10231,
+        "Ca": 9e-05,
+        "Cl": 0.00266,
+        "Fe": 0.00037,
+        "H": 0.101278,
+        "K": 0.00194,
+        "Mg": 0.00073,
+        "N": 0.02865,
+        "Na": 0.00184,
+        "O": 0.757072,
+        "P": 0.0008,
+        "S": 0.00225,
+        "Zn": 1e-05
+      },
+      "name": "ICRP lung, homogeneous effective density 0.30 g/cm3",
+      "note": "Exact reference-study definition. This is not a model of microscopic air/tissue boundaries.",
+      "relative_electron_density": 0.2970626051056483,
+      "source": "https://github.com/RJPaneque/PRcomp/blob/212a1da637e6ca365837b7b8db3abc87b0fc0ec4/gate/data/GateMaterials.db"
+    },
+    "muscle_icru44": {
+      "density_g_cm3": 1.05,
+      "electron_density_proxy_mol_cm3": 0.5775039375000001,
+      "mass_fractions": {
+        "C": 0.143,
+        "Cl": 0.001,
+        "H": 0.102,
+        "K": 0.004,
+        "N": 0.034,
+        "Na": 0.001,
+        "O": 0.71,
+        "P": 0.002,
+        "S": 0.003
+      },
+      "name": "Skeletal muscle (ICRU-44)",
+      "note": "Material data are sourced; range kernel is an electron-density-scaled estimate, not a direct fit.",
+      "relative_electron_density": 1.0403919748746409,
+      "source": "https://physics.nist.gov/PhysRefData/XrayMassCoef/tab2.html"
+    },
+    "pmma": {
+      "density_g_cm3": 1.19,
+      "electron_density_proxy_mol_cm3": 0.6418458970237999,
+      "mass_fractions": {
+        "C": 0.599846,
+        "H": 0.080541,
+        "O": 0.319613
+      },
+      "name": "Polymethyl methacrylate",
+      "note": "Material data are sourced; range kernel is an electron-density-scaled estimate, not a direct fit.",
+      "relative_electron_density": 1.1563060907611153,
+      "source": "https://physics.nist.gov/PhysRefData/XrayMassCoef/tab2.html"
+    },
+    "soft_tissue_icru44": {
+      "density_g_cm3": 1.06,
+      "electron_density_proxy_mol_cm3": 0.5829576212,
+      "mass_fractions": {
+        "C": 0.143,
+        "Cl": 0.002,
+        "H": 0.102,
+        "K": 0.003,
+        "N": 0.034,
+        "Na": 0.002,
+        "O": 0.708,
+        "P": 0.003,
+        "S": 0.003
+      },
+      "name": "Soft tissue (ICRU-44)",
+      "note": "Material data are sourced; range kernel is an electron-density-scaled estimate, not a direct fit.",
+      "relative_electron_density": 1.0502169620072777,
+      "source": "https://physics.nist.gov/PhysRefData/XrayMassCoef/tab2.html"
+    },
+    "water": {
+      "density_g_cm3": 1.0,
+      "electron_density_proxy_mol_cm3": 0.5550830374,
+      "mass_fractions": {
+        "H": 0.111894,
+        "O": 0.888106
+      },
+      "name": "Liquid water",
+      "note": "",
+      "relative_electron_density": 1.0,
+      "source": "https://physics.nist.gov/cgi-bin/Star/compos.pl?matno=276&mode=text&refer=ap"
+    }
+  },
+  "model": {
+    "cdf": "sum(w * (1-exp(-p)))",
+    "density3d": "radial_pdf/(4*pi*r^2)",
+    "n": "1+f; NOT f itself",
+    "p": "(a*r)^n + (b*r)^2.5 + (c*r)^3.5",
+    "symmetry": "isotropic in a homogeneous medium, zero external field"
+  },
+  "models": {
+    "C11/bone_b100/gate-9.3": {
+      "backend": "gate-9.3",
+      "branches": [
+        {
+          "a_per_mm": 1.446,
+          "b_per_mm": 0.512,
+          "c_per_mm": 0.595,
+          "n": 1.001,
+          "weight": 1.0
+        }
+      ],
+      "coefficient_source_files": [
+        "RESULTS/SPC/Bone/GATE93_xyz/9-sb_fit-n_is_param.txt"
+      ],
+      "isotope": "C11",
+      "kind": "direct_homogeneous_fit",
+      "material": "bone_b100",
+      "minimum_fitted_radius_mm": 0.05,
+      "published_fit_metrics": {
+        "mean_deviation_percent": -0.083,
+        "radial_pdf_MAPE_percent": 15.0,
+        "radial_pdf_R2": 0.981
+      },
+      "reference": "Author repository material-specific fit table"
+    },
+    "C11/bone_b100/peneasy-2024": {
+      "backend": "peneasy-2024",
+      "branches": [
+        {
+          "a_per_mm": 1.131,
+          "b_per_mm": 0.635,
+          "c_per_mm": 0.331,
+          "n": 1.013,
+          "weight": 1.0
+        }
+      ],
+      "coefficient_source_files": [
+        "RESULTS/SPC/Bone/PenEasy2024_xyz/SPC-sb_fit-n_is_param.txt"
+      ],
+      "isotope": "C11",
+      "kind": "direct_homogeneous_fit",
+      "material": "bone_b100",
+      "minimum_fitted_radius_mm": 0.05,
+      "published_fit_metrics": {
+        "mean_deviation_percent": 0.149,
+        "radial_pdf_MAPE_percent": 18.0,
+        "radial_pdf_R2": 0.999
+      },
+      "reference": "Author repository material-specific fit table"
+    },
+    "C11/bone_b100/phits-3.30": {
+      "backend": "phits-3.30",
+      "branches": [
+        {
+          "a_per_mm": 1.201,
+          "b_per_mm": 0.685,
+          "c_per_mm": 0.27,
+          "n": 1.001,
+          "weight": 1.0
+        }
+      ],
+      "coefficient_source_files": [
+        "RESULTS/SPC/Bone/PHITS_xyz/PHITS-sb_fit-n_is_param.txt"
+      ],
+      "isotope": "C11",
+      "kind": "direct_homogeneous_fit",
+      "material": "bone_b100",
+      "minimum_fitted_radius_mm": 0.05,
+      "published_fit_metrics": {
+        "mean_deviation_percent": 0.162,
+        "radial_pdf_MAPE_percent": 15.0,
+        "radial_pdf_R2": 0.998
+      },
+      "reference": "Author repository material-specific fit table"
+    },
+    "C11/lung_icrp_0p30/gate-9.3": {
+      "backend": "gate-9.3",
+      "branches": [
+        {
+          "a_per_mm": 0.261,
+          "b_per_mm": 0.17,
+          "c_per_mm": 0.009,
+          "n": 1.001,
+          "weight": 1.0
+        }
+      ],
+      "coefficient_source_files": [
+        "RESULTS/SPC/Lung/GATE93_xyz/9-sb_fit-n_is_param.txt"
+      ],
+      "isotope": "C11",
+      "kind": "direct_homogeneous_fit",
+      "material": "lung_icrp_0p30",
+      "minimum_fitted_radius_mm": 0.05,
+      "published_fit_metrics": {
+        "mean_deviation_percent": 0.037,
+        "radial_pdf_MAPE_percent": 19.0,
+        "radial_pdf_R2": 0.989
+      },
+      "reference": "Author repository material-specific fit table"
+    },
+    "C11/lung_icrp_0p30/peneasy-2024": {
+      "backend": "peneasy-2024",
+      "branches": [
+        {
+          "a_per_mm": 0.232,
+          "b_per_mm": 0.139,
+          "c_per_mm": 0.068,
+          "n": 1.01,
+          "weight": 1.0
+        }
+      ],
+      "coefficient_source_files": [
+        "RESULTS/SPC/Lung/PenEasy2024_xyz/SPC-sb_fit-n_is_param.txt"
+      ],
+      "isotope": "C11",
+      "kind": "direct_homogeneous_fit",
+      "material": "lung_icrp_0p30",
+      "minimum_fitted_radius_mm": 0.05,
+      "published_fit_metrics": {
+        "mean_deviation_percent": 0.178,
+        "radial_pdf_MAPE_percent": 18.0,
+        "radial_pdf_R2": 0.996
+      },
+      "reference": "Author repository material-specific fit table"
+    },
+    "C11/lung_icrp_0p30/phits-3.30": {
+      "backend": "phits-3.30",
+      "branches": [
+        {
+          "a_per_mm": 0.247,
+          "b_per_mm": 0.141,
+          "c_per_mm": 0.076,
+          "n": 1.001,
+          "weight": 1.0
+        }
+      ],
+      "coefficient_source_files": [
+        "RESULTS/SPC/Lung/PHITS_xyz/PHITS-sb_fit-n_is_param.txt"
+      ],
+      "isotope": "C11",
+      "kind": "direct_homogeneous_fit",
+      "material": "lung_icrp_0p30",
+      "minimum_fitted_radius_mm": 0.05,
+      "published_fit_metrics": {
+        "mean_deviation_percent": 0.159,
+        "radial_pdf_MAPE_percent": 22.0,
+        "radial_pdf_R2": 0.995
+      },
+      "reference": "Author repository material-specific fit table"
+    },
+    "C11/water/gate-9.3": {
+      "backend": "gate-9.3",
+      "branches": [
+        {
+          "a_per_mm": 0.956,
+          "b_per_mm": 0.364,
+          "c_per_mm": 0.419,
+          "n": 1.001,
+          "weight": 1.0
+        }
+      ],
+      "coefficient_source_files": [
+        "RESULTS/SPC/Water/GATE93_xyz/9-sb_fit-n_is_param.txt"
+      ],
+      "isotope": "C11",
+      "kind": "direct_homogeneous_fit",
+      "material": "water",
+      "minimum_fitted_radius_mm": 0.05,
+      "published_fit_metrics": {
+        "mean_deviation_percent": -0.029,
+        "radial_pdf_MAPE_percent": 12.0,
+        "radial_pdf_R2": 0.984
+      },
+      "reference": "Table 4"
+    },
+    "C11/water/peneasy-2024": {
+      "backend": "peneasy-2024",
+      "branches": [
+        {
+          "a_per_mm": 0.777,
+          "b_per_mm": 0.468,
+          "c_per_mm": 0.217,
+          "n": 1.01,
+          "weight": 1.0
+        }
+      ],
+      "coefficient_source_files": [
+        "RESULTS/SPC/Water/PenEasy2024_xyz/SPC-sb_fit-n_is_param.txt"
+      ],
+      "isotope": "C11",
+      "kind": "direct_homogeneous_fit",
+      "material": "water",
+      "minimum_fitted_radius_mm": 0.05,
+      "published_fit_metrics": {
+        "mean_deviation_percent": 0.187,
+        "radial_pdf_MAPE_percent": 16.0,
+        "radial_pdf_R2": 0.998
+      },
+      "reference": "Table 4"
+    },
+    "C11/water/phits-3.30": {
+      "backend": "phits-3.30",
+      "branches": [
+        {
+          "a_per_mm": 0.827,
+          "b_per_mm": 0.493,
+          "c_per_mm": 0.002,
+          "n": 1.001,
+          "weight": 1.0
+        }
+      ],
+      "coefficient_source_files": [
+        "RESULTS/SPC/Water/PHITS_xyz/PHITS-sb_fit-n_is_param.txt"
+      ],
+      "isotope": "C11",
+      "kind": "direct_homogeneous_fit",
+      "material": "water",
+      "minimum_fitted_radius_mm": 0.05,
+      "published_fit_metrics": {
+        "mean_deviation_percent": 0.337,
+        "radial_pdf_MAPE_percent": 19.0,
+        "radial_pdf_R2": 0.997
+      },
+      "reference": "Table 4"
+    },
+    "Cu64/water/gate-9.3": {
+      "backend": "gate-9.3",
+      "branches": [
+        {
+          "a_per_mm": 1.745,
+          "b_per_mm": 0.0,
+          "c_per_mm": 0.712,
+          "n": 1.179,
+          "weight": 1.0
+        }
+      ],
+      "coefficient_source_files": [
+        "RESULTS/SPC/Water/GATE93_xyz/9-sb_fit-n_is_param.txt"
+      ],
+      "isotope": "Cu64",
+      "kind": "direct_homogeneous_fit",
+      "material": "water",
+      "minimum_fitted_radius_mm": 0.05,
+      "published_fit_metrics": {
+        "mean_deviation_percent": 0.005,
+        "radial_pdf_MAPE_percent": 14.0,
+        "radial_pdf_R2": 0.989
+      },
+      "reference": "Table 4"
+    },
+    "Cu64/water/peneasy-2024": {
+      "backend": "peneasy-2024",
+      "branches": [
+        {
+          "a_per_mm": 1.494,
+          "b_per_mm": 0.0,
+          "c_per_mm": 0.631,
+          "n": 1.251,
+          "weight": 1.0
+        }
+      ],
+      "coefficient_source_files": [
+        "RESULTS/SPC/Water/PenEasy2024_xyz/SPC-sb_fit-n_is_param.txt"
+      ],
+      "isotope": "Cu64",
+      "kind": "direct_homogeneous_fit",
+      "material": "water",
+      "minimum_fitted_radius_mm": 0.05,
+      "published_fit_metrics": {
+        "mean_deviation_percent": 0.021,
+        "radial_pdf_MAPE_percent": 13.0,
+        "radial_pdf_R2": 0.997
+      },
+      "reference": "Table 4"
+    },
+    "Cu64/water/phits-3.30": {
+      "backend": "phits-3.30",
+      "branches": [
+        {
+          "a_per_mm": 1.577,
+          "b_per_mm": 0.0,
+          "c_per_mm": 0.659,
+          "n": 1.234,
+          "weight": 1.0
+        }
+      ],
+      "coefficient_source_files": [
+        "RESULTS/SPC/Water/PHITS_xyz/PHITS-sb_fit-n_is_param.txt"
+      ],
+      "isotope": "Cu64",
+      "kind": "direct_homogeneous_fit",
+      "material": "water",
+      "minimum_fitted_radius_mm": 0.05,
+      "published_fit_metrics": {
+        "mean_deviation_percent": -0.003,
+        "radial_pdf_MAPE_percent": 15.0,
+        "radial_pdf_R2": 0.998
+      },
+      "reference": "Table 4"
+    },
+    "F18/bone_b100/gate-9.3": {
+      "backend": "gate-9.3",
+      "branches": [
+        {
+          "a_per_mm": 3.086,
+          "b_per_mm": 0.611,
+          "c_per_mm": 1.121,
+          "n": 1.001,
+          "weight": 1.0
+        }
+      ],
+      "coefficient_source_files": [
+        "RESULTS/SPC/Bone/GATE93_xyz/9-sb_fit-n_is_param.txt"
+      ],
+      "isotope": "F18",
+      "kind": "direct_homogeneous_fit",
+      "material": "bone_b100",
+      "minimum_fitted_radius_mm": 0.05,
+      "published_fit_metrics": {
+        "mean_deviation_percent": -0.217,
+        "radial_pdf_MAPE_percent": 13.0,
+        "radial_pdf_R2": 0.964
+      },
+      "reference": "Author repository material-specific fit table"
+    },
+    "F18/bone_b100/peneasy-2024": {
+      "backend": "peneasy-2024",
+      "branches": [
+        {
+          "a_per_mm": 2.308,
+          "b_per_mm": 1.015,
+          "c_per_mm": 0.639,
+          "n": 1.014,
+          "weight": 1.0
+        }
+      ],
+      "coefficient_source_files": [
+        "RESULTS/SPC/Bone/PenEasy2024_xyz/SPC-sb_fit-n_is_param.txt"
+      ],
+      "isotope": "F18",
+      "kind": "direct_homogeneous_fit",
+      "material": "bone_b100",
+      "minimum_fitted_radius_mm": 0.05,
+      "published_fit_metrics": {
+        "mean_deviation_percent": 0.111,
+        "radial_pdf_MAPE_percent": 16.0,
+        "radial_pdf_R2": 0.999
+      },
+      "reference": "Author repository material-specific fit table"
+    },
+    "F18/bone_b100/phits-3.30": {
+      "backend": "phits-3.30",
+      "branches": [
+        {
+          "a_per_mm": 2.47,
+          "b_per_mm": 1.025,
+          "c_per_mm": 0.754,
+          "n": 1.001,
+          "weight": 1.0
+        }
+      ],
+      "coefficient_source_files": [
+        "RESULTS/SPC/Bone/PHITS_xyz/PHITS-sb_fit-n_is_param.txt"
+      ],
+      "isotope": "F18",
+      "kind": "direct_homogeneous_fit",
+      "material": "bone_b100",
+      "minimum_fitted_radius_mm": 0.05,
+      "published_fit_metrics": {
+        "mean_deviation_percent": 0.054,
+        "radial_pdf_MAPE_percent": 12.0,
+        "radial_pdf_R2": 0.999
+      },
+      "reference": "Author repository material-specific fit table"
+    },
+    "F18/lung_icrp_0p30/gate-9.3": {
+      "backend": "gate-9.3",
+      "branches": [
+        {
+          "a_per_mm": 0.561,
+          "b_per_mm": 0.15,
+          "c_per_mm": 0.252,
+          "n": 1.001,
+          "weight": 1.0
+        }
+      ],
+      "coefficient_source_files": [
+        "RESULTS/SPC/Lung/GATE93_xyz/9-sb_fit-n_is_param.txt"
+      ],
+      "isotope": "F18",
+      "kind": "direct_homogeneous_fit",
+      "material": "lung_icrp_0p30",
+      "minimum_fitted_radius_mm": 0.05,
+      "published_fit_metrics": {
+        "mean_deviation_percent": -0.382,
+        "radial_pdf_MAPE_percent": 67.0,
+        "radial_pdf_R2": 0.989
+      },
+      "reference": "Author repository material-specific fit table"
+    },
+    "F18/lung_icrp_0p30/peneasy-2024": {
+      "backend": "peneasy-2024",
+      "branches": [
+        {
+          "a_per_mm": 0.479,
+          "b_per_mm": 0.211,
+          "c_per_mm": 0.152,
+          "n": 1.012,
+          "weight": 1.0
+        }
+      ],
+      "coefficient_source_files": [
+        "RESULTS/SPC/Lung/PenEasy2024_xyz/SPC-sb_fit-n_is_param.txt"
+      ],
+      "isotope": "F18",
+      "kind": "direct_homogeneous_fit",
+      "material": "lung_icrp_0p30",
+      "minimum_fitted_radius_mm": 0.05,
+      "published_fit_metrics": {
+        "mean_deviation_percent": 0.071,
+        "radial_pdf_MAPE_percent": 14.0,
+        "radial_pdf_R2": 0.997
+      },
+      "reference": "Author repository material-specific fit table"
+    },
+    "F18/lung_icrp_0p30/phits-3.30": {
+      "backend": "phits-3.30",
+      "branches": [
+        {
+          "a_per_mm": 0.51,
+          "b_per_mm": 0.211,
+          "c_per_mm": 0.17,
+          "n": 1.001,
+          "weight": 1.0
+        }
+      ],
+      "coefficient_source_files": [
+        "RESULTS/SPC/Lung/PHITS_xyz/PHITS-sb_fit-n_is_param.txt"
+      ],
+      "isotope": "F18",
+      "kind": "direct_homogeneous_fit",
+      "material": "lung_icrp_0p30",
+      "minimum_fitted_radius_mm": 0.05,
+      "published_fit_metrics": {
+        "mean_deviation_percent": 0.021,
+        "radial_pdf_MAPE_percent": 15.0,
+        "radial_pdf_R2": 0.998
+      },
+      "reference": "Author repository material-specific fit table"
+    },
+    "F18/water/gate-9.3": {
+      "backend": "gate-9.3",
+      "branches": [
+        {
+          "a_per_mm": 2.045,
+          "b_per_mm": 0.257,
+          "c_per_mm": 0.817,
+          "n": 1.001,
+          "weight": 1.0
+        }
+      ],
+      "coefficient_source_files": [
+        "RESULTS/SPC/Water/GATE93_xyz/9-sb_fit-n_is_param.txt"
+      ],
+      "isotope": "F18",
+      "kind": "direct_homogeneous_fit",
+      "material": "water",
+      "minimum_fitted_radius_mm": 0.05,
+      "published_fit_metrics": {
+        "mean_deviation_percent": -0.21,
+        "radial_pdf_MAPE_percent": 15.0,
+        "radial_pdf_R2": 0.975
+      },
+      "reference": "Table 4"
+    },
+    "F18/water/peneasy-2024": {
+      "backend": "peneasy-2024",
+      "branches": [
+        {
+          "a_per_mm": 1.612,
+          "b_per_mm": 0.703,
+          "c_per_mm": 0.526,
+          "n": 1.011,
+          "weight": 1.0
+        }
+      ],
+      "coefficient_source_files": [
+        "RESULTS/SPC/Water/PenEasy2024_xyz/SPC-sb_fit-n_is_param.txt"
+      ],
+      "isotope": "F18",
+      "kind": "direct_homogeneous_fit",
+      "material": "water",
+      "minimum_fitted_radius_mm": 0.05,
+      "published_fit_metrics": {
+        "mean_deviation_percent": 0.078,
+        "radial_pdf_MAPE_percent": 15.0,
+        "radial_pdf_R2": 0.998
+      },
+      "reference": "Table 4"
+    },
+    "F18/water/phits-3.30": {
+      "backend": "phits-3.30",
+      "branches": [
+        {
+          "a_per_mm": 1.718,
+          "b_per_mm": 0.718,
+          "c_per_mm": 0.563,
+          "n": 1.001,
+          "weight": 1.0
+        }
+      ],
+      "coefficient_source_files": [
+        "RESULTS/SPC/Water/PHITS_xyz/PHITS-sb_fit-n_is_param.txt"
+      ],
+      "isotope": "F18",
+      "kind": "direct_homogeneous_fit",
+      "material": "water",
+      "minimum_fitted_radius_mm": 0.05,
+      "published_fit_metrics": {
+        "mean_deviation_percent": 0.042,
+        "radial_pdf_MAPE_percent": 14.0,
+        "radial_pdf_R2": 0.999
+      },
+      "reference": "Table 4"
+    },
+    "Ga68/bone_b100/peneasy-2024": {
+      "backend": "peneasy-2024",
+      "branches": [
+        {
+          "a_per_mm": 1.502,
+          "b_per_mm": 0.0,
+          "c_per_mm": 0.651,
+          "n": 1.265,
+          "weight": 0.014
+        },
+        {
+          "a_per_mm": 0.414,
+          "b_per_mm": 0.187,
+          "c_per_mm": 0.217,
+          "n": 1.318,
+          "weight": 0.986
+        }
+      ],
+      "coefficient_source_files": [
+        "RESULTS/MB/Bone/PenEasy2024_xyz/SPC-mb_fit-n_is_param.txt"
+      ],
+      "isotope": "Ga68",
+      "kind": "mixture_of_direct_homogeneous_branch_fits",
+      "material": "bone_b100",
+      "minimum_fitted_radius_mm": 0.1,
+      "note": "Uses unrounded branch weights with the paper's residual-to-smallest-branch policy. Repository mixture notebook rounds weights to integer percent; its mixture quality metrics are not copied here. Repository branch-fit notebook uses 0.05 mm; 0.10 mm is the conservative paper multi-branch fit limit.",
+      "published_branch_fit_metrics": [
+        {
+          "mean_deviation_percent": -0.052,
+          "radial_pdf_MAPE_percent": 5.0,
+          "radial_pdf_R2": 0.998
+        },
+        {
+          "mean_deviation_percent": -0.002,
+          "radial_pdf_MAPE_percent": 7.0,
+          "radial_pdf_R2": 0.997
+        }
+      ],
+      "reference": "Table 5 water; author repository direct branch fits for other materials"
+    },
+    "Ga68/lung_icrp_0p30/peneasy-2024": {
+      "backend": "peneasy-2024",
+      "branches": [
+        {
+          "a_per_mm": 0.312,
+          "b_per_mm": 0.0,
+          "c_per_mm": 0.142,
+          "n": 1.273,
+          "weight": 0.014
+        },
+        {
+          "a_per_mm": 0.086,
+          "b_per_mm": 0.04,
+          "c_per_mm": 0.049,
+          "n": 1.325,
+          "weight": 0.986
+        }
+      ],
+      "coefficient_source_files": [
+        "RESULTS/MB/Lung/PenEasy2024_xyz/SPC-mb_fit-n_is_param.txt"
+      ],
+      "isotope": "Ga68",
+      "kind": "mixture_of_direct_homogeneous_branch_fits",
+      "material": "lung_icrp_0p30",
+      "minimum_fitted_radius_mm": 0.1,
+      "note": "Uses unrounded branch weights with the paper's residual-to-smallest-branch policy. Repository mixture notebook rounds weights to integer percent; its mixture quality metrics are not copied here. Repository branch-fit notebook uses 0.05 mm; 0.10 mm is the conservative paper multi-branch fit limit.",
+      "published_branch_fit_metrics": [
+        {
+          "mean_deviation_percent": 0.015,
+          "radial_pdf_MAPE_percent": 11.0,
+          "radial_pdf_R2": 0.996
+        },
+        {
+          "mean_deviation_percent": 0.083,
+          "radial_pdf_MAPE_percent": 16.0,
+          "radial_pdf_R2": 0.988
+        }
+      ],
+      "reference": "Table 5 water; author repository direct branch fits for other materials"
+    },
+    "Ga68/water/peneasy-2024": {
+      "backend": "peneasy-2024",
+      "branches": [
+        {
+          "a_per_mm": 1.048,
+          "b_per_mm": 0.0,
+          "c_per_mm": 0.475,
+          "n": 1.271,
+          "weight": 0.014
+        },
+        {
+          "a_per_mm": 0.289,
+          "b_per_mm": 0.137,
+          "c_per_mm": 0.159,
+          "n": 1.322,
+          "weight": 0.986
+        }
+      ],
+      "coefficient_source_files": [
+        "RESULTS/MB/Water/PenEasy2024_xyz/SPC-mb_fit-n_is_param.txt"
+      ],
+      "isotope": "Ga68",
+      "kind": "mixture_of_direct_homogeneous_branch_fits",
+      "material": "water",
+      "minimum_fitted_radius_mm": 0.1,
+      "note": "Uses unrounded branch weights with the paper's residual-to-smallest-branch policy. Repository mixture notebook rounds weights to integer percent; its mixture quality metrics are not copied here. Repository branch-fit notebook uses 0.05 mm; 0.10 mm is the conservative paper multi-branch fit limit.",
+      "published_branch_fit_metrics": [
+        {
+          "mean_deviation_percent": 0.004,
+          "radial_pdf_MAPE_percent": 8.0,
+          "radial_pdf_R2": 0.998
+        },
+        {
+          "mean_deviation_percent": 0.071,
+          "radial_pdf_MAPE_percent": 11.0,
+          "radial_pdf_R2": 0.996
+        }
+      ],
+      "reference": "Table 5 water; author repository direct branch fits for other materials"
+    },
+    "I124/bone_b100/peneasy-2024": {
+      "backend": "peneasy-2024",
+      "branches": [
+        {
+          "a_per_mm": 1.442,
+          "b_per_mm": 0.0,
+          "c_per_mm": 0.571,
+          "n": 1.434,
+          "weight": 0.014
+        },
+        {
+          "a_per_mm": 0.586,
+          "b_per_mm": 0.0,
+          "c_per_mm": 0.288,
+          "n": 1.446,
+          "weight": 0.515
+        },
+        {
+          "a_per_mm": 0.344,
+          "b_per_mm": 0.0,
+          "c_per_mm": 0.206,
+          "n": 1.368,
+          "weight": 0.471
+        }
+      ],
+      "coefficient_source_files": [
+        "RESULTS/MB/Bone/PenEasy2024_xyz/SPC-mb_fit-n_is_param.txt"
+      ],
+      "isotope": "I124",
+      "kind": "mixture_of_direct_homogeneous_branch_fits",
+      "material": "bone_b100",
+      "minimum_fitted_radius_mm": 0.1,
+      "note": "Uses unrounded branch weights with the paper's residual-to-smallest-branch policy. Repository mixture notebook rounds weights to integer percent; its mixture quality metrics are not copied here. Repository branch-fit notebook uses 0.05 mm; 0.10 mm is the conservative paper multi-branch fit limit.",
+      "published_branch_fit_metrics": [
+        {
+          "mean_deviation_percent": 0.03,
+          "radial_pdf_MAPE_percent": 9.0,
+          "radial_pdf_R2": 0.997
+        },
+        {
+          "mean_deviation_percent": 0.003,
+          "radial_pdf_MAPE_percent": 7.0,
+          "radial_pdf_R2": 0.997
+        },
+        {
+          "mean_deviation_percent": -0.039,
+          "radial_pdf_MAPE_percent": 7.0,
+          "radial_pdf_R2": 0.995
+        }
+      ],
+      "reference": "Table 5 water; author repository direct branch fits for other materials"
+    },
+    "I124/lung_icrp_0p30/peneasy-2024": {
+      "backend": "peneasy-2024",
+      "branches": [
+        {
+          "a_per_mm": 0.3,
+          "b_per_mm": 0.0,
+          "c_per_mm": 0.126,
+          "n": 1.443,
+          "weight": 0.014
+        },
+        {
+          "a_per_mm": 0.122,
+          "b_per_mm": 0.0,
+          "c_per_mm": 0.064,
+          "n": 1.452,
+          "weight": 0.515
+        },
+        {
+          "a_per_mm": 0.072,
+          "b_per_mm": 0.0,
+          "c_per_mm": 0.046,
+          "n": 1.369,
+          "weight": 0.471
+        }
+      ],
+      "coefficient_source_files": [
+        "RESULTS/MB/Lung/PenEasy2024_xyz/SPC-mb_fit-n_is_param.txt"
+      ],
+      "isotope": "I124",
+      "kind": "mixture_of_direct_homogeneous_branch_fits",
+      "material": "lung_icrp_0p30",
+      "minimum_fitted_radius_mm": 0.1,
+      "note": "Uses unrounded branch weights with the paper's residual-to-smallest-branch policy. Repository mixture notebook rounds weights to integer percent; its mixture quality metrics are not copied here. Repository branch-fit notebook uses 0.05 mm; 0.10 mm is the conservative paper multi-branch fit limit.",
+      "published_branch_fit_metrics": [
+        {
+          "mean_deviation_percent": 0.128,
+          "radial_pdf_MAPE_percent": 13.0,
+          "radial_pdf_R2": 0.995
+        },
+        {
+          "mean_deviation_percent": 0.088,
+          "radial_pdf_MAPE_percent": 15.0,
+          "radial_pdf_R2": 0.991
+        },
+        {
+          "mean_deviation_percent": 0.103,
+          "radial_pdf_MAPE_percent": 16.0,
+          "radial_pdf_R2": 0.983
+        }
+      ],
+      "reference": "Table 5 water; author repository direct branch fits for other materials"
+    },
+    "I124/water/peneasy-2024": {
+      "backend": "peneasy-2024",
+      "branches": [
+        {
+          "a_per_mm": 1.007,
+          "b_per_mm": 0.0,
+          "c_per_mm": 0.421,
+          "n": 1.443,
+          "weight": 0.014
+        },
+        {
+          "a_per_mm": 0.412,
+          "b_per_mm": 0.0,
+          "c_per_mm": 0.21,
+          "n": 1.458,
+          "weight": 0.515
+        },
+        {
+          "a_per_mm": 0.241,
+          "b_per_mm": 0.0,
+          "c_per_mm": 0.15,
+          "n": 1.369,
+          "weight": 0.471
+        }
+      ],
+      "coefficient_source_files": [
+        "RESULTS/MB/Water/PenEasy2024_xyz/SPC-mb_fit-n_is_param.txt"
+      ],
+      "isotope": "I124",
+      "kind": "mixture_of_direct_homogeneous_branch_fits",
+      "material": "water",
+      "minimum_fitted_radius_mm": 0.1,
+      "note": "Uses unrounded branch weights with the paper's residual-to-smallest-branch policy. Repository mixture notebook rounds weights to integer percent; its mixture quality metrics are not copied here. Repository branch-fit notebook uses 0.05 mm; 0.10 mm is the conservative paper multi-branch fit limit.",
+      "published_branch_fit_metrics": [
+        {
+          "mean_deviation_percent": 0.127,
+          "radial_pdf_MAPE_percent": 12.0,
+          "radial_pdf_R2": 0.997
+        },
+        {
+          "mean_deviation_percent": 0.085,
+          "radial_pdf_MAPE_percent": 11.0,
+          "radial_pdf_R2": 0.997
+        },
+        {
+          "mean_deviation_percent": 0.081,
+          "radial_pdf_MAPE_percent": 11.0,
+          "radial_pdf_R2": 0.994
+        }
+      ],
+      "reference": "Table 5 water; author repository direct branch fits for other materials"
+    },
+    "N13/water/gate-9.3": {
+      "backend": "gate-9.3",
+      "branches": [
+        {
+          "a_per_mm": 0.603,
+          "b_per_mm": 0.36,
+          "c_per_mm": 0.265,
+          "n": 1.001,
+          "weight": 1.0
+        }
+      ],
+      "coefficient_source_files": [
+        "RESULTS/SPC/Water/GATE93_xyz/9-sb_fit-n_is_param.txt"
+      ],
+      "isotope": "N13",
+      "kind": "direct_homogeneous_fit",
+      "material": "water",
+      "minimum_fitted_radius_mm": 0.05,
+      "published_fit_metrics": {
+        "mean_deviation_percent": 0.154,
+        "radial_pdf_MAPE_percent": 19.0,
+        "radial_pdf_R2": 0.991
+      },
+      "reference": "Table 4"
+    },
+    "N13/water/peneasy-2024": {
+      "backend": "peneasy-2024",
+      "branches": [
+        {
+          "a_per_mm": 0.537,
+          "b_per_mm": 0.347,
+          "c_per_mm": 0.193,
+          "n": 1.05,
+          "weight": 1.0
+        }
+      ],
+      "coefficient_source_files": [
+        "RESULTS/SPC/Water/PenEasy2024_xyz/SPC-sb_fit-n_is_param.txt"
+      ],
+      "isotope": "N13",
+      "kind": "direct_homogeneous_fit",
+      "material": "water",
+      "minimum_fitted_radius_mm": 0.05,
+      "published_fit_metrics": {
+        "mean_deviation_percent": 0.165,
+        "radial_pdf_MAPE_percent": 16.0,
+        "radial_pdf_R2": 0.998
+      },
+      "reference": "Table 4"
+    },
+    "N13/water/phits-3.30": {
+      "backend": "phits-3.30",
+      "branches": [
+        {
+          "a_per_mm": 0.559,
+          "b_per_mm": 0.379,
+          "c_per_mm": 0.097,
+          "n": 1.029,
+          "weight": 1.0
+        }
+      ],
+      "coefficient_source_files": [
+        "RESULTS/SPC/Water/PHITS_xyz/PHITS-sb_fit-n_is_param.txt"
+      ],
+      "isotope": "N13",
+      "kind": "direct_homogeneous_fit",
+      "material": "water",
+      "minimum_fitted_radius_mm": 0.05,
+      "published_fit_metrics": {
+        "mean_deviation_percent": 0.236,
+        "radial_pdf_MAPE_percent": 19.0,
+        "radial_pdf_R2": 0.997
+      },
+      "reference": "Table 4"
+    },
+    "O15/water/gate-9.3": {
+      "backend": "gate-9.3",
+      "branches": [
+        {
+          "a_per_mm": 0.293,
+          "b_per_mm": 0.278,
+          "c_per_mm": 0.095,
+          "n": 1.022,
+          "weight": 1.0
+        }
+      ],
+      "coefficient_source_files": [
+        "RESULTS/SPC/Water/GATE93_xyz/9-sb_fit-n_is_param.txt"
+      ],
+      "isotope": "O15",
+      "kind": "direct_homogeneous_fit",
+      "material": "water",
+      "minimum_fitted_radius_mm": 0.05,
+      "published_fit_metrics": {
+        "mean_deviation_percent": 0.116,
+        "radial_pdf_MAPE_percent": 18.0,
+        "radial_pdf_R2": 0.995
+      },
+      "reference": "Table 4"
+    },
+    "O15/water/peneasy-2024": {
+      "backend": "peneasy-2024",
+      "branches": [
+        {
+          "a_per_mm": 0.295,
+          "b_per_mm": 0.221,
+          "c_per_mm": 0.133,
+          "n": 1.118,
+          "weight": 1.0
+        }
+      ],
+      "coefficient_source_files": [
+        "RESULTS/SPC/Water/PenEasy2024_xyz/SPC-sb_fit-n_is_param.txt"
+      ],
+      "isotope": "O15",
+      "kind": "direct_homogeneous_fit",
+      "material": "water",
+      "minimum_fitted_radius_mm": 0.05,
+      "published_fit_metrics": {
+        "mean_deviation_percent": 0.194,
+        "radial_pdf_MAPE_percent": 18.0,
+        "radial_pdf_R2": 0.996
+      },
+      "reference": "Table 4"
+    },
+    "O15/water/phits-3.30": {
+      "backend": "phits-3.30",
+      "branches": [
+        {
+          "a_per_mm": 0.312,
+          "b_per_mm": 0.233,
+          "c_per_mm": 0.121,
+          "n": 1.106,
+          "weight": 1.0
+        }
+      ],
+      "coefficient_source_files": [
+        "RESULTS/SPC/Water/PHITS_xyz/PHITS-sb_fit-n_is_param.txt"
+      ],
+      "isotope": "O15",
+      "kind": "direct_homogeneous_fit",
+      "material": "water",
+      "minimum_fitted_radius_mm": 0.05,
+      "published_fit_metrics": {
+        "mean_deviation_percent": 0.21,
+        "radial_pdf_MAPE_percent": 19.0,
+        "radial_pdf_R2": 0.995
+      },
+      "reference": "Table 4"
+    },
+    "Rb82/bone_b100/peneasy-2024": {
+      "backend": "peneasy-2024",
+      "branches": [
+        {
+          "a_per_mm": 0.272,
+          "b_per_mm": 0.119,
+          "c_per_mm": 0.155,
+          "n": 1.404,
+          "weight": 0.14300000000000002
+        },
+        {
+          "a_per_mm": 0.191,
+          "b_per_mm": 0.095,
+          "c_per_mm": 0.115,
+          "n": 1.446,
+          "weight": 0.857
+        }
+      ],
+      "coefficient_source_files": [
+        "RESULTS/MB/Bone/PenEasy2024_xyz/SPC-mb_fit-n_is_param.txt"
+      ],
+      "isotope": "Rb82",
+      "kind": "mixture_of_direct_homogeneous_branch_fits",
+      "material": "bone_b100",
+      "minimum_fitted_radius_mm": 0.1,
+      "note": "Uses unrounded branch weights with the paper's residual-to-smallest-branch policy. Repository mixture notebook rounds weights to integer percent; its mixture quality metrics are not copied here. Repository branch-fit notebook uses 0.05 mm; 0.10 mm is the conservative paper multi-branch fit limit.",
+      "published_branch_fit_metrics": [
+        {
+          "mean_deviation_percent": 0.003,
+          "radial_pdf_MAPE_percent": 8.0,
+          "radial_pdf_R2": 0.996
+        },
+        {
+          "mean_deviation_percent": 0.012,
+          "radial_pdf_MAPE_percent": 9.0,
+          "radial_pdf_R2": 0.994
+        }
+      ],
+      "reference": "Table 5 water; author repository direct branch fits for other materials"
+    },
+    "Rb82/lung_icrp_0p30/peneasy-2024": {
+      "backend": "peneasy-2024",
+      "branches": [
+        {
+          "a_per_mm": 0.056,
+          "b_per_mm": 0.026,
+          "c_per_mm": 0.035,
+          "n": 1.405,
+          "weight": 0.14300000000000002
+        },
+        {
+          "a_per_mm": 0.042,
+          "b_per_mm": 0.009,
+          "c_per_mm": 0.029,
+          "n": 1.484,
+          "weight": 0.857
+        }
+      ],
+      "coefficient_source_files": [
+        "RESULTS/MB/Lung/PenEasy2024_xyz/SPC-mb_fit-n_is_param.txt"
+      ],
+      "isotope": "Rb82",
+      "kind": "mixture_of_direct_homogeneous_branch_fits",
+      "material": "lung_icrp_0p30",
+      "minimum_fitted_radius_mm": 0.1,
+      "note": "Uses unrounded branch weights with the paper's residual-to-smallest-branch policy. Repository mixture notebook rounds weights to integer percent; its mixture quality metrics are not copied here. Repository branch-fit notebook uses 0.05 mm; 0.10 mm is the conservative paper multi-branch fit limit.",
+      "published_branch_fit_metrics": [
+        {
+          "mean_deviation_percent": 0.109,
+          "radial_pdf_MAPE_percent": 18.0,
+          "radial_pdf_R2": 0.982
+        },
+        {
+          "mean_deviation_percent": 0.224,
+          "radial_pdf_MAPE_percent": 23.0,
+          "radial_pdf_R2": 0.975
+        }
+      ],
+      "reference": "Table 5 water; author repository direct branch fits for other materials"
+    },
+    "Rb82/water/peneasy-2024": {
+      "backend": "peneasy-2024",
+      "branches": [
+        {
+          "a_per_mm": 0.191,
+          "b_per_mm": 0.084,
+          "c_per_mm": 0.114,
+          "n": 1.408,
+          "weight": 0.14300000000000002
+        },
+        {
+          "a_per_mm": 0.135,
+          "b_per_mm": 0.063,
+          "c_per_mm": 0.087,
+          "n": 1.451,
+          "weight": 0.857
+        }
+      ],
+      "coefficient_source_files": [
+        "RESULTS/MB/Water/PenEasy2024_xyz/SPC-mb_fit-n_is_param.txt"
+      ],
+      "isotope": "Rb82",
+      "kind": "mixture_of_direct_homogeneous_branch_fits",
+      "material": "water",
+      "minimum_fitted_radius_mm": 0.1,
+      "note": "Uses unrounded branch weights with the paper's residual-to-smallest-branch policy. Repository mixture notebook rounds weights to integer percent; its mixture quality metrics are not copied here. Repository branch-fit notebook uses 0.05 mm; 0.10 mm is the conservative paper multi-branch fit limit.",
+      "published_branch_fit_metrics": [
+        {
+          "mean_deviation_percent": 0.068,
+          "radial_pdf_MAPE_percent": 12.0,
+          "radial_pdf_R2": 0.994
+        },
+        {
+          "mean_deviation_percent": 0.091,
+          "radial_pdf_MAPE_percent": 13.0,
+          "radial_pdf_R2": 0.992
+        }
+      ],
+      "reference": "Table 5 water; author repository direct branch fits for other materials"
+    }
+  },
+  "primary_source": {
+    "authors": "Paneque-Yunta et al.",
+    "commit": "212a1da637e6ca365837b7b8db3abc87b0fc0ec4",
+    "doi": "10.1088/1361-6560/adf591",
+    "journal": "Physics in Medicine & Biology 70 (2025) 165013",
+    "license": "Article original content: CC BY 4.0",
+    "repository": "https://github.com/RJPaneque/PRcomp",
+    "title": "Analytical positron range model for PET with cross-code Monte Carlo benchmarking",
+    "url": "https://doi.org/10.1088/1361-6560/adf591"
+  },
+  "probability_conditioning": "Per emitted positron. Does not multiply beta+ branching yield or total activity.",
+  "schema": "miphys-positron-displacement-catalog-v1",
+  "source_files": {
+    "RESULTS/MB/Bone/PenEasy2024_xyz/SPC-mb_fit-n_is_param.txt": {
+      "git_blob_sha1": "5dedebd499de08f986cd71de5acea546b25d14b2",
+      "sha256": "5e22464bf8d30ea0ccd817965ad86fd0b762f1b24a8b06148696fc06216cbd9b",
+      "url": "https://github.com/RJPaneque/PRcomp/blob/212a1da637e6ca365837b7b8db3abc87b0fc0ec4/RESULTS/MB/Bone/PenEasy2024_xyz/SPC-mb_fit-n_is_param.txt"
+    },
+    "RESULTS/MB/Lung/PenEasy2024_xyz/SPC-mb_fit-n_is_param.txt": {
+      "git_blob_sha1": "2bb9c416ae18ca2246b79d9aeb5f32e60bdd71b0",
+      "sha256": "1efcfbb90ee483520f9d4ad35be3170b29d906890a74a86216cee52ee50ddbac",
+      "url": "https://github.com/RJPaneque/PRcomp/blob/212a1da637e6ca365837b7b8db3abc87b0fc0ec4/RESULTS/MB/Lung/PenEasy2024_xyz/SPC-mb_fit-n_is_param.txt"
+    },
+    "RESULTS/MB/Water/PenEasy2024_xyz/SPC-mb_fit-n_is_param.txt": {
+      "git_blob_sha1": "3a36b5db285efaf1c68340f02f3442bd8914d9b2",
+      "sha256": "46be5b7dba86c5768d67bf9f24de060afdbbe0405675a28f95179dd7599263ee",
+      "url": "https://github.com/RJPaneque/PRcomp/blob/212a1da637e6ca365837b7b8db3abc87b0fc0ec4/RESULTS/MB/Water/PenEasy2024_xyz/SPC-mb_fit-n_is_param.txt"
+    },
+    "RESULTS/SPC/Bone/GATE93_xyz/9-sb_fit-n_is_param.txt": {
+      "git_blob_sha1": "5bfcf432bf1989f0dcd93455e37a47430d5a9d1d",
+      "sha256": "c7cdd102895202923ecc574c33de88338b23b70f615073b267da2d34efb57163",
+      "url": "https://github.com/RJPaneque/PRcomp/blob/212a1da637e6ca365837b7b8db3abc87b0fc0ec4/RESULTS/SPC/Bone/GATE93_xyz/9-sb_fit-n_is_param.txt"
+    },
+    "RESULTS/SPC/Bone/PHITS_xyz/PHITS-sb_fit-n_is_param.txt": {
+      "git_blob_sha1": "70fc19e4412014858afd1048b410cb4b54dcd7c6",
+      "sha256": "501ae7eb5f6492080a8de800e4ca52d87d5121aa4e79963318182bb9ca7c7d03",
+      "url": "https://github.com/RJPaneque/PRcomp/blob/212a1da637e6ca365837b7b8db3abc87b0fc0ec4/RESULTS/SPC/Bone/PHITS_xyz/PHITS-sb_fit-n_is_param.txt"
+    },
+    "RESULTS/SPC/Bone/PenEasy2024_xyz/SPC-sb_fit-n_is_param.txt": {
+      "git_blob_sha1": "2967d7e68206749659a565ffcb788297fdce36bd",
+      "sha256": "ecaef4377953d5be366fdc6934bba46f452ce4279e24d91681febd347df69621",
+      "url": "https://github.com/RJPaneque/PRcomp/blob/212a1da637e6ca365837b7b8db3abc87b0fc0ec4/RESULTS/SPC/Bone/PenEasy2024_xyz/SPC-sb_fit-n_is_param.txt"
+    },
+    "RESULTS/SPC/Lung/GATE93_xyz/9-sb_fit-n_is_param.txt": {
+      "git_blob_sha1": "12401e681dc6fad6eb6e45f1f9170870a66ecbd9",
+      "sha256": "390364f0bbb1b63f14a399032a4fd198145201f84c32d041914380f7dde0c8b0",
+      "url": "https://github.com/RJPaneque/PRcomp/blob/212a1da637e6ca365837b7b8db3abc87b0fc0ec4/RESULTS/SPC/Lung/GATE93_xyz/9-sb_fit-n_is_param.txt"
+    },
+    "RESULTS/SPC/Lung/PHITS_xyz/PHITS-sb_fit-n_is_param.txt": {
+      "git_blob_sha1": "197f4279e2b73a3877ffd67397da24c35655727b",
+      "sha256": "6d9292543aa428de01d64018400cca199fc6869a03f1d781ebe52e70b84ae01b",
+      "url": "https://github.com/RJPaneque/PRcomp/blob/212a1da637e6ca365837b7b8db3abc87b0fc0ec4/RESULTS/SPC/Lung/PHITS_xyz/PHITS-sb_fit-n_is_param.txt"
+    },
+    "RESULTS/SPC/Lung/PenEasy2024_xyz/SPC-sb_fit-n_is_param.txt": {
+      "git_blob_sha1": "67e08648f8a6dd93ec19fc516520ebfd5637d0a3",
+      "sha256": "e40790ff925a89082a173ca668303d296a04b8c304b745a995fa9dfd593390db",
+      "url": "https://github.com/RJPaneque/PRcomp/blob/212a1da637e6ca365837b7b8db3abc87b0fc0ec4/RESULTS/SPC/Lung/PenEasy2024_xyz/SPC-sb_fit-n_is_param.txt"
+    },
+    "RESULTS/SPC/Water/GATE93_xyz/9-sb_fit-n_is_param.txt": {
+      "git_blob_sha1": "0b3e8987abd73f270360e0f7ba42c4dd014ee39a",
+      "sha256": "7cf514aba1a8a12e0d6e17219758eddafd0dabaa4b21ecb23b12d6ae6c8dc058",
+      "url": "https://github.com/RJPaneque/PRcomp/blob/212a1da637e6ca365837b7b8db3abc87b0fc0ec4/RESULTS/SPC/Water/GATE93_xyz/9-sb_fit-n_is_param.txt"
+    },
+    "RESULTS/SPC/Water/PHITS_xyz/PHITS-sb_fit-n_is_param.txt": {
+      "git_blob_sha1": "c9e5e9654882de2e3f1e5618f7d17ab6f2367a3e",
+      "sha256": "bb04cac578c5b2ac721ae9288516a6c58ecbd1a05a74c7728b83092f3bd81fbb",
+      "url": "https://github.com/RJPaneque/PRcomp/blob/212a1da637e6ca365837b7b8db3abc87b0fc0ec4/RESULTS/SPC/Water/PHITS_xyz/PHITS-sb_fit-n_is_param.txt"
+    },
+    "RESULTS/SPC/Water/PenEasy2024_xyz/SPC-sb_fit-n_is_param.txt": {
+      "git_blob_sha1": "2ca4916ad3e5fa712e0c6aa72a7a2c6e1b5b2ca6",
+      "sha256": "e9eb4f1b67d38fd3b09ab876ddf4cfa44f4edff8f14d92940a1e465ac16c002b",
+      "url": "https://github.com/RJPaneque/PRcomp/blob/212a1da637e6ca365837b7b8db3abc87b0fc0ec4/RESULTS/SPC/Water/PenEasy2024_xyz/SPC-sb_fit-n_is_param.txt"
+    }
+  },
+  "units": {
+    "density": "g/cm3",
+    "distance": "mm",
+    "energy": "keV"
+  },
+  "version": "1.0.0"
+}

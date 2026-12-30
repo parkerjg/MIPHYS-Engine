@@ -1,0 +1,186 @@
+"""Stage the acquisition source and seal one matched readout for all dependent jobs."""
+import base64
+import gzip
+import hashlib
+import json
+import os
+from pathlib import Path
+import sys
+import time
+
+
+def read(path):
+    return Path(path).read_bytes()
+
+
+def load(path):
+    return json.loads(read(path))
+
+
+def digest(path):
+    return hashlib.sha256(read(path)).hexdigest()
+
+
+def save(path, value):
+    path = Path(path)
+    tmp = path.with_suffix('.inline-tmp')
+    tmp.write_text(json.dumps(value, allow_nan=False))
+    tmp.replace(path)
+
+
+def stage(root, name):
+    save(root/'progress.json', dict(stage=name, updatedAt=time.time()))
+
+
+def prepare(root):
+    """Only the native source and attenuation factors. Forward work belongs to acquire.py."""
+    import numpy as np
+    import miphys_array_store_v150 as arrays
+    q = load(root/'request.json')
+    flags = q['acquisitionPhysics']
+    if q['kind'] != 'acquisition' or q.get('inlineAb6Version') != 'experiment-ab6-inline-v2':
+        raise ValueError('Expected an inline AB6 acquisition')
+    if any(flags.get(k) for k in ('randoms','rateEffects','scatter')):
+        raise ValueError('Missing prerequisite background or angular setup')
+    base = Path(q['cache'])
+    if digest(base/'manifest.json') != q['mergedProjectorV286']['geometryManifestSha256']:
+        raise ValueError('Scanner changed before acquisition')
+    cfg = load(base/'manifest.json')['configuration']
+    stage(root, 'Preparing the native AB6 source')
+    raw = gzip.decompress(base64.b64decode(q['sourceGzip'], validate=True))
+    truth = np.frombuffer(raw, dtype='<f4').reshape(cfg['grid'][::-1]).astype(float)
+    if not np.isfinite(truth).all() or (truth < 0).any() or not truth.any():
+        raise ValueError('Expected finite nonnegative source activity')
+    arrays.save(root/'truth.npy', truth)
+    if flags.get('crystalVariation'):
+        from types import SimpleNamespace
+        from miphys_crystals_v107 import state, topology
+        op = SimpleNamespace(root=base)
+        eff,gain,enabled=state(op,q)
+        ids,key=topology(op)
+        np.savez(root/'crystal-state-v107.npz',ids=np.asarray(ids),efficiency=eff,gain=gain,enabled=enabled)
+        save(root/'crystal-report.json',dict(contract=q['crystalModel']['contract'],model=q['crystalModel'],
+             topologySha256=key,detectors=len(ids),disabled=int((~enabled).sum()),truthFile='crystal-state-v107.npz'))
+    before = truth
+    if flags.get('positronRange'):
+        from miphys_positron_range_v69 import descriptor, operator, freeze, summary
+        stage(root, 'Preparing the isotope range kernels')
+        q['positronRangeModel'] = freeze(descriptor(q))
+        save(root/'request.json', q)
+        model = descriptor(q)
+        op = operator(cfg, model)
+        if np.any(truth[op.labels == 65535] > 0):
+            raise ValueError('Source activity in undefined medium')
+        before = op.forward(truth)
+        arrays.save(root/'annihilation-source.npy', before)
+        terms = {k: {name:v for name,v in r.items() if name!='descriptor'} for k,r in op.reports.items()}
+        save(root/'positron-range.json', dict(model=summary(model), kernels=terms, sourceSum=float(truth.sum()),
+             annihilationSum=float(before.sum()), outsideProjectorFraction=float(1-before.sum()/truth.sum()),
+             boundary='Zero exterior, no renormalization. Out-of-projector annihilations are excluded.'))
+        del op
+    if q.get('savedAngularVersion') == 313:
+        from miphys_angular_weights import cache_identity
+        path,identity=cache_identity(q,base)
+        receipt=load(root/'ab6/scanner-plan.json')['angularWeights']
+        if (str(path)!=receipt['root'] or path.name!=receipt['cacheKey'] or
+                digest(path/'manifest.json')!=receipt['manifestSha256'] or load(path/'manifest.json')['identity']!=identity):
+            raise ValueError('Reviewed angular inventory no longer matches')
+        save(root/'angular-weights.json',receipt)
+    elif flags.get('nonCollinearity'):
+        from miphys_gaussian_noncollinearity_v82 import descriptor, operator, summary
+        gd = descriptor(q)
+        if gd is None:
+            raise ValueError('Expected the selected Gaussian operator')
+        op = operator(cfg, gd)
+        after = op.forward(before)
+        arrays.save(root/'photon-source.npy', after)
+        save(root/'noncollinearity-operator.json', dict(enabled=True, **summary(gd),
+             sourceSum=float(before.sum()), photonSourceSum=float(after.sum()),
+             undefinedMaterialSum=float(before[op.labels==65535].sum()),
+             outsideOrUndefinedFraction=float(1-after.sum()/before.sum()) if before.sum()>0 else 0.,
+             discretization=op.reports))
+    if flags.get('attenuation'):
+        from miphys_pair_attenuation_v309 import SavedAttenuationProjector
+        stage(root, 'Preparing pair attenuation from the saved geometry')
+        projector = SavedAttenuationProjector(q)
+        if not projector.use_attenuation or not projector.attenuation_root:
+            raise ValueError('No verified attenuation factors')
+        target = root/'merged-application-v286'/'compact301-ab6'
+        target.mkdir(parents=True,exist_ok=True)
+        save(target/'manifest.json',dict(postResponseV290=dict(identity=dict(descriptor=q['mergedProjectorV286'])),
+             savedAttenuationOperator=dict(enabled=True,identity=projector.attenuation_identity,
+                                           factorRoot=str(projector.attenuation_root))))
+    stage(root, 'Projecting the AB6 measurement')
+
+
+def bind(folder):
+    """Attach only verified acquisition-dependent identities. AB6 checks the actual arrays."""
+    r = load(folder/'request.json')
+    acq = Path(r['acquisition'])
+    q = load(acq/'request.json')
+    if q['mergedProjectorV286'] != r['mergedProjectorV286'] or q['pipelineRunId'] != r['pipelineRunId']:
+        raise ValueError('Mismatched background acquisition')
+    if not (acq/'ab6-background-ready').is_file():
+        raise ValueError('Acquisition prerequisites are incomplete')
+    if r.get('matchedRandomsVersion') == 1:
+        audit = load(acq/'randoms-report.json')
+        if audit.get('matchedRandomsVersion') != 1 or audit['model'] != q['randomsModel']:
+            raise ValueError('Randoms setup changed')
+        r['randomsBackgroundSha256'] = audit['backgroundManifestSha256']
+    if r.get('matchedRateVersion') == 1:
+        r['rateReceiptSha256'] = digest(acq/'rate-effects-v105/matched/receipt.json')
+    if r.get('matchedScatterVersion') == 1:
+        audit = load(acq/'scatter-report.json')
+        if audit['settings'] != q['scatterModel']['settings'] or audit.get('matchedScatterVersion') != 1:
+            raise ValueError('Scatter settings differ from acquisition')
+        if 'acceptedSamplePairs' in audit and sum(audit['acceptedSamplePairs']) > audit['settings']['coupledHistories']:
+            raise ValueError('Scatter inventory exceeds plan')
+        r['scatterInventorySha256'] = audit['inventorySha256']
+    save(folder/'request.json',r)
+
+
+def check(folder, publish=False):
+    r = load(folder/'request.json')
+    acq = Path(r['acquisition']).resolve()
+    q = load(acq/'request.json')
+    receipt = load(folder/'reqon-readout.json')
+    plan = load(folder/'execution.json')
+    if (r.get('inlineParentRun',r.get('pipelineRunId')) != q['pipelineRunId'] or
+            q['mergedProjectorV286'] != r['mergedProjectorV286']):
+        raise ValueError('Mismatched inline acquisition')
+    path = Path(plan['matchedReadout'])
+    if path.parent.resolve()!=acq or receipt['readout']!=str(path) or receipt['executionPlanSha']!=digest(folder/'execution.json'):
+        raise ValueError('Mismatched readout path or execution plan')
+    manifest = path/'blocks.json'
+    if receipt['readoutSha256']!=digest(manifest):
+        raise ValueError('Readout changed during verification')
+    state = dict(contract='miphys-inline-ab6-readout-v2', pipelineRunId=q['pipelineRunId'],
+                 acquisitionRequestSha=digest(acq/'request.json'),readoutSha256=receipt['readoutSha256'],
+                 readout=str(path))
+    marker = acq/'ab6-measurement.json'
+    if publish:
+        if folder.resolve()!=acq/'ab6':
+            raise ValueError('Only the acquisition job may publish a readout')
+        doc = load(manifest)
+        if not doc.get('complete') or not doc.get('blocks') or doc['identity']['acquisitionRequestSha']!=state['acquisitionRequestSha']:
+            raise ValueError('Incomplete AB6 measurement')
+        save(marker,state)
+        save(acq/'ab6-acquisition.json', dict(**state, seconds=doc['seconds'],mode=plan['mode'],
+             positiveBins=doc['positiveBins'], measuredSignal=doc['measuredSignal'],
+             physicalCounts=doc.get('physicalCounts'),nodes=plan['nodes'],ranksPerNode=plan['ranksPerNode']))
+        stage(acq,'AB6 measurement verified')
+        (acq/'complete').write_text('complete\n')
+    elif not (acq/'complete').is_file() or load(marker)!=state:
+        raise ValueError('AB6 acquisition identity or measurement hash changed')
+
+
+if __name__=='__main__':
+    action=sys.argv[1]
+    if action=='prepare':
+        prepare(Path.cwd())
+    elif action=='bind':
+        bind(Path.cwd())
+    elif action in ('publish','verify'):
+        check(Path.cwd(),action=='publish')
+    else:
+        raise ValueError('Unknown AB6 step')

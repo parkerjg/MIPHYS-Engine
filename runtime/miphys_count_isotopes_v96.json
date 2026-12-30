@@ -1,0 +1,14 @@
+{
+  "contract": "miphys-count-isotopes-v96",
+  "provenance": "Frozen MIPHYS source presets (pet-detector-lab.js); rounded model parameters, not a new evaluated nuclear-data release. Ge68 assumes Ga68 daughter equilibrium.",
+  "isotopes": {
+    "f18": {"halfLifeSeconds": 6586.2, "positronYield": 0.969},
+    "c11": {"halfLifeSeconds": 1220.04, "positronYield": 0.998},
+    "n13": {"halfLifeSeconds": 597.9, "positronYield": 0.998},
+    "o15": {"halfLifeSeconds": 122.24, "positronYield": 0.999},
+    "ge68": {"halfLifeSeconds": 23410080, "positronYield": 0.8914},
+    "ga68": {"halfLifeSeconds": 4062.6, "positronYield": 0.8914},
+    "rb82": {"halfLifeSeconds": 76.38, "positronYield": 0.949},
+    "na22": {"halfLifeSeconds": 82150000, "positronYield": 0.9035}
+  }
+}
