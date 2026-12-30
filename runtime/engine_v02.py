@@ -1,5 +1,6 @@
 """Common MPI entry point for a local plan and the opt-in web deployment."""
 from pathlib import Path
+import re
 import sys
 import traceback
 
@@ -9,7 +10,7 @@ from plan import atomic, digest
 from resident import require
 import web_batch
 
-VERSION = '0.1'
+VERSION = '0.2'
 ROOT = Path(__file__).resolve().parent
 UPSTREAM = 'e69ed53cce4dc4bf0d26dd34eac1cec6942983e4'
 
@@ -18,7 +19,8 @@ def execute(config, workspace, *, trace=False):
     """Run one validated AB6 plan in one MPI lifetime, retaining resident state."""
     w = Wire(ROOT / 'wire.so')
     status = dict(index=0, stage='setup', done=0, engineVersion=VERSION,
-                  upstream=UPSTREAM, batchId=config['batchId'],
+                  upstream=UPSTREAM, engineRepository='parkerjg/miphys-engine',
+                  engineCommit=config.get('engineCommit'), batchId=config['batchId'],
                   count=len(config['stages']), mode=config['strategy'])
     try:
         if not w.rank:
@@ -48,6 +50,9 @@ def staged(sha):
     path = ROOT / 'batch-web.json'
     require(digest(path) == sha, 'Batch manifest changed')
     config = load(path)
+    require(config.get('engineVersion') == VERSION and
+            bool(re.fullmatch('[a-f0-9]{40}', str(config.get('engineCommit', '')))),
+            'Missing or incorrect Engine identity')
     require(config['stages'][0]['folder'] == str(ROOT) or
             Path(config['stages'][0]['folder']).resolve() == ROOT, 'Unexpected stage path')
     execute(config, ROOT)

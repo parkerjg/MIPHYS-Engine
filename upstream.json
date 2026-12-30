@@ -146,6 +146,22 @@
     "ab6_batch/build.sh": "77c9d801b63d6f72df9b23a9e850a51a3bb91b0ac061dc2a935c3f46f49110d1",
     "ab6_batch/web_batch.py": "8aab1652b2a0e5dfbee16b60d0f16f385ac0a62c1a21ea375a7a1f81c2748c14",
     "miphys_ab6_inline.py": "5dcee56d9c9c343b4883b032b86d04382dde2f9eb5183121d3adb5871f90a92e",
-    "reqon_ab6_report.py": "c1d2d6ce27e01f19ae1e280cad84e74bb4ca20a45d7eb3ec11ec067a6515505a"
+    "reqon_ab6_report.py": "c1d2d6ce27e01f19ae1e280cad84e74bb4ca20a45d7eb3ec11ec067a6515505a",
+    "miphys_compact_coordinates_v332.cpp": "1f1051dfaf4a8f71035532876e6e50899505b7458f6b2a594183ff7048653547",
+    "miphys_attenuation_geometry_v309.cpp": "b90c1919f67bc609cde367ab5063c6cb88cb3849380d650bd891a69a47be0eff",
+    "miphys_pair_response_v285.cpp": "6560a7dbeb94f065bb80caf587650f765207e3ba51a752c1abc4b4a97921cafa",
+    "miphys_pair_response_v290.cpp": "fbe76cd77322e574d6cd540752b00a336c439b5666d37f739c3928ef0193a095",
+    "miphys_cpu_recipe_encode_v253.cpp": "3eee05616ebfae85e90064a25894797bc9794301f16b1bd2bc4c01d0eeb02bb7",
+    "miphys_cpu_recipe_v253.cpp": "a1bd93276534c7d12756e1fdcd98bc2babd71881c97ed9baba25da8a33204741",
+    "miphys_cpu_recipe_v257.cpp": "a688215fb822706da5ba259a12e69921bca049a837fd61df8638ccf2889aec63",
+    "miphys_absolute_validation_v112.py": "5968293c753d10e279bae6cefe937b7e4a80adce1ed55fd753e00c28c198dd1a",
+    "miphys_directional_projector_v193.cpp": "928fc98ba1be1819477175e993b273d6f08be9336fe5a4241baf61065409e350",
+    "miphys_directional_response_v193.cpp": "5502da607efb9d6a28c1e1d835b2bc63e40d8baaaa60e1064d053967586158cf",
+    "miphys_directional_clip_v193.cpp": "52ea6b18d8a6eedc7b3cf0c4dc3159b6f99c25c931ca22c1de0aa093ca76d4c8",
+    "miphys_directional_projector_v149.cpp": "84c207c4aa2386dd15838ddb7a73322831726692e6530c8f84572dd64212f863",
+    "miphys_scatter_xraylib_LICENSE.txt": "dc793dac39e5a3744b935b14e4658c4d880ba799d39f24a9a1424b32120ca8fb",
+    "miphys_noncollinearity_native_v75.cpp": "d90f0a66be48660fa56ecccebb5a6e5196492132c79870155a4f85394942929e",
+    "miphys_ab6_shared.py": "61cb826fedd347dfcea0affdffd184dd1b52e805dcfacea6552eb898546548c9",
+    "miphys_ab6_phase.py": "b7017b3f07cc773e24d53cedc2a0c6f0e739f26f12ade58155ed51dacc53baa3"
   }
 }

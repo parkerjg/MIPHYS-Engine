@@ -27,7 +27,7 @@ def verify():
             raise ValueError(f"Changed or invalid runtime file: {name}")
         names.add(name)
     original = json.loads((BASE / "upstream.json").read_bytes())["files"]
-    if len(original) != 145 or names != {Path(p).name for p in original} | {"engine_v01.py"}:
+    if len(original) != 161 or names != {Path(p).name for p in original} | {"engine_v02.py", "projector-files.json"}:
         raise ValueError("Unexpected runtime inventory")
     for path, expected in original.items():
         if path != "ab6_batch/web_batch.py" and sha(RUNTIME / Path(path).name) != expected:
@@ -50,7 +50,7 @@ def main():
     parser.add_argument("--verify", action="store_true", help="Check source inventory only")
     args = parser.parse_args()
     version = verify()
-    print(f"Verified 146 files. Runtime SHA-256 {version}", flush=True)
+    print(f"Verified 163 files. Runtime SHA-256 {version}", flush=True)
     if args.verify:
         return
     env = os.environ.copy()
@@ -64,7 +64,7 @@ def main():
         for name in (*LIBS, RECEIPT.name):
             (target / name).replace(RUNTIME / name)
     check_build()
-    print("Built MIPHYS Engine v0.1 for the current CPU and MPI installation.")
+    print("Built MIPHYS Engine v0.2 for the current CPU and MPI installation.")
 
 
 if __name__ == "__main__":

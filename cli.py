@@ -48,7 +48,7 @@ def plan(folders, scanning, input_path, runtime_sha):
         stages.append(dict(folder=str(folder), **{k: sha(p) for k, p in files.items()}))
     q = read(acq / "request.json")
     if q.get("kind") != "acquisition" or q.get("mcAbsolute") or q.get("mcExperiment"):
-        raise ValueError("v0.1 accepts only discrete HD acquisitions")
+        raise ValueError("v0.2 accepts only discrete HD acquisitions")
     if scanning:
         if folders[0] != acq / "ab6" or measurement.parent.resolve() != acq:
             raise ValueError("Acquisition requires the native <acquisition>/ab6 stage and local readout")
@@ -74,7 +74,7 @@ def plan(folders, scanning, input_path, runtime_sha):
 
 
 def main(scanning):
-    p = argparse.ArgumentParser(description="MIPHYS v0.1 HD " +
+    p = argparse.ArgumentParser(description="MIPHYS v0.2 HD " +
                                 ("acquisition, with optional inline OSEM" if scanning else "OSEM reconstruction"))
     p.add_argument("stage", type=Path, help="Prepared AB6 stage directory containing execution.json")
     p.add_argument("--then", action="append", type=Path, default=[], metavar="STAGE",
@@ -107,7 +107,7 @@ def main(scanning):
             command = ["mpiexec", "-n", str(n), sys.executable, "-u",
                        str(Path(sys.argv[0]).resolve()), "--mpi", *sys.argv[1:]]
             sys.exit(subprocess.call(command))
-        from engine_v01 import execute
+        from engine_v02 import execute
         with ExitStack() as stack:
             if rank == "0":
                 for folder in sorted(folders):

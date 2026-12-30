@@ -1,4 +1,4 @@
-# v0.1 numerical qualification
+# v0.2 numerical qualification
 
 Local Linux tests used Python 3.12.16, NumPy 2.3.5, SciPy 1.17.0, Matplotlib 3.10.8, GCC 14.2.0 and Open MPI 5.0.7. The reference is the supplied source snapshot at `e69ed53cce4dc4bf0d26dd34eac1cec6942983e4`. These results characterize the fixtures below. Full ACR, distributed BR200 performance, memory limits and every correction combination need separate qualification.
 
@@ -40,3 +40,7 @@ The adapted upstream static-crystal test uses a separate small synthetic detecto
 A separate integration harness staged the original and extracted releases using their respective PHP batch launchers. Local MPI replaced the scheduler launch. Both used the same two-rank UltraFast input and two inline reconstructions. Measurement identities and detector blocks agreed, and the three NIfTI images from each reconstruction matched byte for byte. Both reconstructions reported zero geometry reloads after acquisition. The original HD solver's traced output and the standalone CLI agreed exactly on all eight sensitivities, all 24 image updates and numerators, and the transmitted prediction arrays. This comparison requires the original source snapshot. It is separate from the self-contained checks above.
 
 Before reporting speed or full-scanner equivalence, match the frozen experiment, scanner artifacts, CPU type, compiler, MPI layout and caches. Record acquisition checksums, correction settings, iteration images, setup time, memory and warm subset timings. Keep trace runs separate from performance measurements.
+
+## GitHub delivery and scope
+
+For the local WEBWORLD test, the PHP loader read an archive generated from a fixture Git commit of this release. The Linux launcher used local MPI in place of Slurm. A separate HTTPS simulation verified archive retrieval, checksums, credential handling and cache behavior. These checks do not qualify a particular GitHub account, institutional deployment, cluster network or full ACR experiment. Validate those with an opt-in test run and compare the job receipt with the published tag.

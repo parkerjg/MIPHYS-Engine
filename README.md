@@ -1,4 +1,6 @@
-# MIPHYS Engine v0.1
+# MIPHYS Engine v0.2
+
+The standalone CLI and the optional WEBWORLD HD pathway use the same `runtime/` sources. WEBWORLD retrieves a pinned GitHub commit, verifies its SHA-256 inventory and stages those files for the cluster. Jobs record the runtime digest and, for WEBWORLD runs, the pinned commit in `engine-run.json`. Local CLI runs record a null commit because a working tree can differ from Git.
 
 Research software for discrete PET acquisition and three-dimensional OSEM reconstruction. This first extraction runs the production HD single-allocation AB6 implementation on Linux with Python, C++ and MPI. A small synthetic scanner, phantom, measurement generator and independent dense numerical check are included.
 
@@ -58,7 +60,7 @@ The two commands start separate MPI sessions. The reconstruction consumes an exi
 
 Choose the mode when preparing the plan. The engine checks placement and eligibility before using it. The example accepts `--expected` to replace sampled integer counts with noise-free expected counts. Full-size traces can consume substantial storage. Enable them only for diagnostics.
 
-For production-sized input, use a prepared HD stage as described in [the input guide](docs/inputs.md). The included example is a working reference for building the files programmatically. This release does not translate arbitrary WEBWORLD exports or create all production scanner, detector-response and background caches. Browser execution, Monte Carlo acquisition, listmode import and other OSEM schedules remain outside v0.1.
+For production-sized input, use a prepared HD stage as described in [the input guide](docs/inputs.md). The included example is a working reference for building the files programmatically. This release does not translate arbitrary WEBWORLD exports or create all production scanner, detector-response and background caches. Browser execution, Monte Carlo acquisition, listmode import and other OSEM schedules remain outside v0.2.
 
 ## Verification and release
 
@@ -67,4 +69,4 @@ python -m unittest discover -s tests -v
 python tests/qualify.py
 ```
 
-See [local numerical results and their limits](docs/validation.md), [source and data provenance](docs/provenance.md), and [initial GitHub setup](docs/github.md). This is a research development snapshot. No open-source license has been selected for this distribution.
+See [local numerical results and their limits](docs/validation.md), [source and data provenance](docs/provenance.md), and [GitHub release process](docs/github.md). This is a research development snapshot. No open-source license has been selected for this distribution.
