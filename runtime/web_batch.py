@@ -106,7 +106,7 @@ def run(w, config, progress, *, workspace=ROOT, trace=False):
     def finish(label):
         if mode=='onfly':io_audit.finish(w,workspace,label)
         if session:
-            report(w,session,job,workspace,history)
+            report(w,session,job,workspace,history,initial['ranks'])
             if not w.rank:
                 for key in ('geometryLoads','angularLoads','pairLoads','tableLoads','attenuationLoads'):
                     require(sum(h[key] for h in history)<=w.size,'Resident block was reloaded '+key)

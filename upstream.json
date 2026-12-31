@@ -165,16 +165,20 @@
     "miphys_ab6_phase.py": "b7017b3f07cc773e24d53cedc2a0c6f0e739f26f12ade58155ed51dacc53baa3"
   },
   "engine_changes": {
+    "ab6_batch/acquire.py": "9ad4bae05860231ffd50c105c39fbf20b606cd0632d5753c309a36eec2823964",
+    "ab6_batch/batch.py": "88a3df6b0e532e0b8c9b1838d9693a881134ef86db9a26618cf4d95b2a705fda",
     "ab6_batch/fly.py": "f6c0e1dd869d3be579514c39544b7db05e08b5e9cca5b8a6189876e27f3aed3e",
     "ab6/forward.py": "d606e7f738e53d2d5d4fc704980d100cb834823d40b995e32f34111cd862a47e",
     "ab6/frozen.py": "b55aa7b5fe161906b0eb2ce4ea894bc94d501a0144656d450f49b570e56b8281",
     "ab6_batch/group_store.py": "f4b1023686d54c75101c21b6f6d2bc2c2d4e37c3dc90614fcb0891ad22246949",
     "ab6_batch/inputs.py": "9aba303d182c4141eac8924b9d7851e94c72687667d63b74f6ef0b3bd5f5fadb",
+    "ab6/matched_readout.py": "83ba53b22677e0f4de5cc5ddcb27ab184997a57863dc9c230770432b3be44706",
     "miphys_compact_response_v299.py": "3ff1954a9276fbaea387619f7f45d8025f2fce42e052a4cc7379ae304229c3f6",
-    "miphys_randoms_v104.py": "a0148471028a4b396fb293f8b55f4088b3b5cc0d00183ee0b8898de25cdc460c",
+    "miphys_randoms_v104.py": "8eb46b8729e7eb9c9077014705f059a479a1cab8d1f42ce321429fe44e2e1e38",
     "miphys_response_v285.py": "30e53abe2ffedc6f3ffec8e226e2d2e346a199f06e7587916737d136ba10cdbd",
     "miphys_siddon_part1.py": "529023d02a7a94a7645c83640eac02f7a8614332985015fea035ac25dc7105e0",
-    "ab6_batch/web_batch.py": "95912fd2cefb2475bc26107b459d4d439b7eb5d6999b6f790440335000d0e603",
-    "miphys_ab6_inline.py": "8670cfe78abac2f341b127efb1ffd8b782ae4c2477bc484e042ffc64d6c5f0ff"
+    "ab6_batch/resident.py": "0755dfdfec95cb8b3c66dae1aff588b00b64df6679b39bfb13708c8061b9c2de",
+    "ab6_batch/web_batch.py": "a0bdba550809c49ef0c24416fbe6481b343f99a954d043028ae2636acc4250e0",
+    "miphys_ab6_inline.py": "738ab9b9480336c313ba13269606a322022b88c8d017b5f5757e648ed156e0b8"
   }
 }

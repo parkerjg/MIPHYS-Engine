@@ -1,8 +1,14 @@
-# HD I/O audit for Engine v0.4
+# HD I/O audit for Engine v0.5
 
-The [inventory](hd-io.csv) covers all 169 pinned runtime entries and the four Python launch and build files. Regenerate it from the Engine root with `python3 tests/inventory_hd_io.py > docs/hd-io.csv`. Columns contain candidate line numbers. A static match can be a wrapper or a memory buffer. Indirect calls, native libraries, filesystem caching, Lustre wait time and actual traffic require runtime measurements. The scan found 56 potential mapping sites across 28 files, including compatibility paths. Those counts are not the number of files opened by a run.
+The [inventory](hd-io.csv) covers all 169 pinned runtime entries, the four Python launch and build files and five standalone modules. Regenerate it from the Engine root with `python3 tests/inventory_hd_io.py > docs/hd-io.csv`. Columns contain candidate line numbers. A static match can be a wrapper or a memory buffer. Indirect calls, native libraries, filesystem caching, Lustre wait time and actual traffic require runtime measurements. The scan found 56 potential mapping sites across 28 files, including compatibility paths. Those counts are not the number of files opened by a run.
 
-## Findings and decisions
+## Standalone file mode
+
+The coordinator reads the activity into FP64 memory once. It supplies the same array to singles preparation and the forward operator. The acquisition records its digest without persisting the emission raster. Directional tables and common manifests travel through MPI. On-the-fly rank diagnostics go into a single JSON file. The array store packs face blocks into one sequential, indexed stream per readout. Each reconstruction validates index and data checksums, and can reread the stream. The randoms background has its own packed inventory.
+
+Temporary setup, native compilation, geometry metadata, any supplied attenuation map, results, timings and optional traces still involve file I/O. For stored projection, the existing V2 coefficient tree remains a dependency. See [saved geometry verification](stored.md) for its extra I/O and limits. The file-based changes leave prepared-stage readout storage compatible with prior versions.
+
+## Inherited v0.4 behavior for prepared jobs
 
 | Path | v0.4 behavior and remaining exposure |
 |---|---|
@@ -29,4 +35,4 @@ python3 tests/qualify_mpi_inventory.py
 python3 tests/qualify_mpi_scanner.py
 ```
 
-The inventory test simulates 768 source partitions serially. The MPI test builds a small reference fixture, removes its scanner inputs before the MPI launch, exercises #3, #8 and #12, then builds a saved V2 reference. It compares 120 detector blocks, eight sensitivities per reconstruction and every one of the 24 updates per reconstruction at rtol 2e-11 and atol 2e-12. Both #3 and #12 toggle together in this fixture. A separate #12-only comparison and full-size BR200 qualification remain necessary for the paper.
+The inventory test simulates 768 source partitions serially. The MPI test builds a small reference fixture, removes its scanner inputs before the MPI launch, exercises #3, #8 and #12, then builds a saved V2 reference. It compares 120 detector blocks, eight sensitivities per reconstruction and every one of the 24 updates per reconstruction at rtol 2e-11 and atol 2e-12. Both #3 and #12 toggle together in this fixture. The v0.5 file suite tests #12 separately. Full-size BR200 qualification remains outstanding.

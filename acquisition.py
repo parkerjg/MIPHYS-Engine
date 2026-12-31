@@ -1,4 +1,4 @@
-"""Run a prepared MIPHYS discrete acquisition and optional reconstructions."""
+"""Acquire HD measurements from files or a prepared stage, with optional inline OSEM."""
 from cli import main
 
 if __name__ == "__main__":

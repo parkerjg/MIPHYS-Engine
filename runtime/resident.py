@@ -11,6 +11,7 @@ from forward import addr,read_tables
 from inputs import VECTOR_IO,load_geometry,pair_data
 from operator3 import Operator,Coefficients
 from plan import digest
+from ram_scanner import read
 
 
 def require(ok,message):
@@ -43,7 +44,7 @@ class Session:
         j=self.job
         require(plan['geometryManifestSha256']==j['geometrySha'] and
                 plan['responseManifestSha256']==j['responseSha'] and
-                str(st['acq'])==j['acquisition'] and digest(st['acq']/'request.json')==j['acquisitionSha'] and
+                str(st['acq'])==j['acquisition'] and hashlib.sha256(read(st['acq']/'request.json')).hexdigest()==j['acquisitionSha'] and
                 st['subsets']==8 and st['factor']==1 and st['start']==0 and
                 list(st['shape'])==j['shape'] and st['r']['iterations']==3,
                 'Frozen acquisition, scanner or grid changed')

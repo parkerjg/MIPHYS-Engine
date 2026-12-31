@@ -1,0 +1,79 @@
+{
+  "contract": "miphys-empirical-detector-response-v109",
+  "mode": "directional-v111",
+  "referenceSurface": "entrance",
+  "illuminationOrigin": "entrance-v111",
+  "geometry": {
+    "type": "ring",
+    "faceToFaceCm": 5,
+    "detectorDepthCm": 1,
+    "axialLengthCm": 0.6,
+    "ring": {
+      "blocks": 16
+    },
+    "segmentation": {
+      "mode": "physical-crystals",
+      "crystalSizeTangentialMm": 3,
+      "crystalSizeAxialMm": 3,
+      "miniBlocksTangential": 1,
+      "crystalsPerMiniTangential": 3,
+      "axialBlockRings": 1,
+      "miniBlocksAxial": 1,
+      "crystalsPerMiniAxial": 2
+    }
+  },
+  "axes": {
+    "polarDeg": [
+      0,
+      75
+    ],
+    "azimuthDeg": [
+      0,
+      90,
+      180,
+      270
+    ],
+    "entryGrid": 1
+  },
+  "windowKeV": [
+    425,
+    650
+  ],
+  "resolutionPercent": 12,
+  "faces": 16,
+  "axial": 2,
+  "tangential": 3,
+  "provenance": "Synthetic software example only, with artificial axial migration.",
+  "cells": [
+    {"position": [0, 0], "entry": [0, 0], "polarDeg": 0, "azimuthDeg": 0, "acceptance": 0.8, "kernel": [{"offset": [0, 0, 0], "probability": 0.6}, {"offset": [0, 0, 1], "probability": 0.2}]},
+    {"position": [0, 0], "entry": [0, 0], "polarDeg": 75, "azimuthDeg": 0, "acceptance": 0.8, "kernel": [{"offset": [0, 0, 0], "probability": 0.6}, {"offset": [0, 0, 1], "probability": 0.2}]},
+    {"position": [0, 0], "entry": [0, 0], "polarDeg": 75, "azimuthDeg": 90, "acceptance": 0.8, "kernel": [{"offset": [0, 0, 0], "probability": 0.6}, {"offset": [0, 0, 1], "probability": 0.2}]},
+    {"position": [0, 0], "entry": [0, 0], "polarDeg": 75, "azimuthDeg": 180, "acceptance": 0.8, "kernel": [{"offset": [0, 0, 0], "probability": 0.6}, {"offset": [0, 0, 1], "probability": 0.2}]},
+    {"position": [0, 0], "entry": [0, 0], "polarDeg": 75, "azimuthDeg": 270, "acceptance": 0.8, "kernel": [{"offset": [0, 0, 0], "probability": 0.6}, {"offset": [0, 0, 1], "probability": 0.2}]},
+    {"position": [0, 1], "entry": [0, 0], "polarDeg": 0, "azimuthDeg": 0, "acceptance": 0.8, "kernel": [{"offset": [0, 0, 0], "probability": 0.6}, {"offset": [0, 0, -1], "probability": 0.2}]},
+    {"position": [0, 1], "entry": [0, 0], "polarDeg": 75, "azimuthDeg": 0, "acceptance": 0.8, "kernel": [{"offset": [0, 0, 0], "probability": 0.6}, {"offset": [0, 0, -1], "probability": 0.2}]},
+    {"position": [0, 1], "entry": [0, 0], "polarDeg": 75, "azimuthDeg": 90, "acceptance": 0.8, "kernel": [{"offset": [0, 0, 0], "probability": 0.6}, {"offset": [0, 0, -1], "probability": 0.2}]},
+    {"position": [0, 1], "entry": [0, 0], "polarDeg": 75, "azimuthDeg": 180, "acceptance": 0.8, "kernel": [{"offset": [0, 0, 0], "probability": 0.6}, {"offset": [0, 0, -1], "probability": 0.2}]},
+    {"position": [0, 1], "entry": [0, 0], "polarDeg": 75, "azimuthDeg": 270, "acceptance": 0.8, "kernel": [{"offset": [0, 0, 0], "probability": 0.6}, {"offset": [0, 0, -1], "probability": 0.2}]},
+    {"position": [1, 0], "entry": [0, 0], "polarDeg": 0, "azimuthDeg": 0, "acceptance": 0.8, "kernel": [{"offset": [0, 0, 0], "probability": 0.6}, {"offset": [0, 0, 1], "probability": 0.2}]},
+    {"position": [1, 0], "entry": [0, 0], "polarDeg": 75, "azimuthDeg": 0, "acceptance": 0.8, "kernel": [{"offset": [0, 0, 0], "probability": 0.6}, {"offset": [0, 0, 1], "probability": 0.2}]},
+    {"position": [1, 0], "entry": [0, 0], "polarDeg": 75, "azimuthDeg": 90, "acceptance": 0.8, "kernel": [{"offset": [0, 0, 0], "probability": 0.6}, {"offset": [0, 0, 1], "probability": 0.2}]},
+    {"position": [1, 0], "entry": [0, 0], "polarDeg": 75, "azimuthDeg": 180, "acceptance": 0.8, "kernel": [{"offset": [0, 0, 0], "probability": 0.6}, {"offset": [0, 0, 1], "probability": 0.2}]},
+    {"position": [1, 0], "entry": [0, 0], "polarDeg": 75, "azimuthDeg": 270, "acceptance": 0.8, "kernel": [{"offset": [0, 0, 0], "probability": 0.6}, {"offset": [0, 0, 1], "probability": 0.2}]},
+    {"position": [1, 1], "entry": [0, 0], "polarDeg": 0, "azimuthDeg": 0, "acceptance": 0.8, "kernel": [{"offset": [0, 0, 0], "probability": 0.6}, {"offset": [0, 0, -1], "probability": 0.2}]},
+    {"position": [1, 1], "entry": [0, 0], "polarDeg": 75, "azimuthDeg": 0, "acceptance": 0.8, "kernel": [{"offset": [0, 0, 0], "probability": 0.6}, {"offset": [0, 0, -1], "probability": 0.2}]},
+    {"position": [1, 1], "entry": [0, 0], "polarDeg": 75, "azimuthDeg": 90, "acceptance": 0.8, "kernel": [{"offset": [0, 0, 0], "probability": 0.6}, {"offset": [0, 0, -1], "probability": 0.2}]},
+    {"position": [1, 1], "entry": [0, 0], "polarDeg": 75, "azimuthDeg": 180, "acceptance": 0.8, "kernel": [{"offset": [0, 0, 0], "probability": 0.6}, {"offset": [0, 0, -1], "probability": 0.2}]},
+    {"position": [1, 1], "entry": [0, 0], "polarDeg": 75, "azimuthDeg": 270, "acceptance": 0.8, "kernel": [{"offset": [0, 0, 0], "probability": 0.6}, {"offset": [0, 0, -1], "probability": 0.2}]},
+    {"position": [2, 0], "entry": [0, 0], "polarDeg": 0, "azimuthDeg": 0, "acceptance": 0.8, "kernel": [{"offset": [0, 0, 0], "probability": 0.6}, {"offset": [0, 0, 1], "probability": 0.2}]},
+    {"position": [2, 0], "entry": [0, 0], "polarDeg": 75, "azimuthDeg": 0, "acceptance": 0.8, "kernel": [{"offset": [0, 0, 0], "probability": 0.6}, {"offset": [0, 0, 1], "probability": 0.2}]},
+    {"position": [2, 0], "entry": [0, 0], "polarDeg": 75, "azimuthDeg": 90, "acceptance": 0.8, "kernel": [{"offset": [0, 0, 0], "probability": 0.6}, {"offset": [0, 0, 1], "probability": 0.2}]},
+    {"position": [2, 0], "entry": [0, 0], "polarDeg": 75, "azimuthDeg": 180, "acceptance": 0.8, "kernel": [{"offset": [0, 0, 0], "probability": 0.6}, {"offset": [0, 0, 1], "probability": 0.2}]},
+    {"position": [2, 0], "entry": [0, 0], "polarDeg": 75, "azimuthDeg": 270, "acceptance": 0.8, "kernel": [{"offset": [0, 0, 0], "probability": 0.6}, {"offset": [0, 0, 1], "probability": 0.2}]},
+    {"position": [2, 1], "entry": [0, 0], "polarDeg": 0, "azimuthDeg": 0, "acceptance": 0.8, "kernel": [{"offset": [0, 0, 0], "probability": 0.6}, {"offset": [0, 0, -1], "probability": 0.2}]},
+    {"position": [2, 1], "entry": [0, 0], "polarDeg": 75, "azimuthDeg": 0, "acceptance": 0.8, "kernel": [{"offset": [0, 0, 0], "probability": 0.6}, {"offset": [0, 0, -1], "probability": 0.2}]},
+    {"position": [2, 1], "entry": [0, 0], "polarDeg": 75, "azimuthDeg": 90, "acceptance": 0.8, "kernel": [{"offset": [0, 0, 0], "probability": 0.6}, {"offset": [0, 0, -1], "probability": 0.2}]},
+    {"position": [2, 1], "entry": [0, 0], "polarDeg": 75, "azimuthDeg": 180, "acceptance": 0.8, "kernel": [{"offset": [0, 0, 0], "probability": 0.6}, {"offset": [0, 0, -1], "probability": 0.2}]},
+    {"position": [2, 1], "entry": [0, 0], "polarDeg": 75, "azimuthDeg": 270, "acceptance": 0.8, "kernel": [{"offset": [0, 0, 0], "probability": 0.6}, {"offset": [0, 0, -1], "probability": 0.2}]}
+  ]
+}

@@ -213,7 +213,7 @@ def prepare(acq, q):
             return sha
 
 
-def mpi_factors(w, acq, q, m, scanning):
+def mpi_factors(w, acq, q, m, scanning, workspace=None):
     """Recreate FP64 transmission only for chunks intersecting this rank."""
     from ram_scanner import fan, share, gather, vectors, immutable
     from miphys_native_runtime_v212 import prepare as compile_lib, FLAGS
@@ -239,7 +239,7 @@ def mpi_factors(w, acq, q, m, scanning):
             desc = rasterize(base,q,dict(grid=grid),path,lambda *args:None)
             mu = path.read_bytes()
         # Build in the current allocation, including standalone ReQon.
-        library = compile_lib(Path.cwd()/'native-otf',SOURCE,FLAGS,['otf_factors'])
+        library = compile_lib((workspace or Path.cwd())/'native-otf',SOURCE,FLAGS,['otf_factors'])
         meta = [nz,str(library),hashlib.sha256(mu).hexdigest()]
         print('MPI distributed #3 transmission',flush=True)
     nz,library,sha = share(w,meta)

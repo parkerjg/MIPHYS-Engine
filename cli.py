@@ -48,7 +48,7 @@ def plan(folders, scanning, input_path, runtime_sha):
         stages.append(dict(folder=str(folder), **{k: sha(p) for k, p in files.items()}))
     q = read(acq / "request.json")
     if q.get("kind") != "acquisition" or q.get("mcAbsolute") or q.get("mcExperiment"):
-        raise ValueError("v0.4 accepts only discrete HD acquisitions")
+        raise ValueError("v0.5 accepts only discrete HD acquisitions")
     if q.get('mergedProjectorV286',{}).get('onFlyPairs') and initial['mode'] != 'onfly':
         raise ValueError("A pair-only acquisition requires On-the-fly")
     if scanning:
@@ -56,7 +56,7 @@ def plan(folders, scanning, input_path, runtime_sha):
             raise ValueError("Acquisition requires the native <acquisition>/ab6 stage and local readout")
         if measurement.exists() or (acq / "ab6-measurement.json").exists() or (acq / "complete").exists():
             raise ValueError("Acquisition already exists. Use reqon.py or a fresh acquisition directory.")
-        if not q.get("ramPlan") and not (acq / "truth.npy").is_file():
+        if not q.get("ramPlan") and not q.get('nativeActivitySha256') and not (acq / "truth.npy").is_file():
             raise ValueError("Missing prepared native activity grid truth.npy")
     else:
         if input_path and input_path.resolve() != measurement.resolve():
@@ -76,17 +76,55 @@ def plan(folders, scanning, input_path, runtime_sha):
 
 
 def main(scanning):
-    p = argparse.ArgumentParser(description="MIPHYS v0.4 HD " +
+    p = argparse.ArgumentParser(description="MIPHYS v0.5 HD " +
                                 ("acquisition, with optional inline OSEM" if scanning else "OSEM reconstruction"))
-    p.add_argument("stage", type=Path, help="Prepared AB6 stage directory containing execution.json")
+    p.allow_abbrev = False
+    p.add_argument("stage", nargs="?", type=Path, help="Legacy prepared AB6 stage directory")
     p.add_argument("--then", action="append", type=Path, default=[], metavar="STAGE",
-                   help="Append another reconstruction stage in this MPI lifetime (repeatable)")
-    if not scanning:
-        p.add_argument("--input", type=Path, help="Require this existing readout directory")
+                   help="Prepared stages only. Append a reconstruction stage (repeatable)")
+    p.add_argument("--scanner", type=Path, help="Scanner JSON, with optional calibration reference")
+    if scanning:
+        p.add_argument("--source", type=Path, help="Source JSON and activity grid")
+        p.add_argument("--recon", action="append", type=Path, default=[], metavar="RECIPE",
+                       help="Run this reconstruction in the acquisition allocation (repeatable, in order)")
+    else:
+        p.add_argument("--input", type=Path, help="Measurement folder (or verify readout for legacy stages)")
+    p.add_argument("--settings", type=Path, help="Acquisition settings" if scanning else "OSEM recipe")
+    p.add_argument("--output", type=Path, help="New output directory")
+    p.add_argument("--strategy", choices=("onfly", "ultrafast", "conventional", "streaming"),
+                   help="Projection strategy (default onfly)")
+    p.add_argument("--projector", type=Path, help="Existing V2 weights directory for stored projection")
+    p.add_argument("--nodes", type=int, help="MPI node count (default 1)")
+    p.add_argument("--ranks-per-node", type=int, help="MPI ranks per node (default 1)")
+    p.add_argument("--memory-gib", type=int, help="Planning budget in GiB per node (default 8)")
     p.add_argument("--trace", action="store_true", help="Save sensitivities and every OSEM update (large)")
-    p.add_argument("--check", action="store_true", help="Check source, stage layout and plan without starting MPI")
+    p.add_argument("--check", action="store_true", help="Validate inputs and estimate the layout without executing")
     p.add_argument("--mpi", action="store_true", help="Already running under mpiexec or srun")
     args = p.parse_args()
+    if args.stage is None:
+        if args.then:
+            p.error("--then is only for prepared stages. Use --recon with acquisition files.")
+        for name in ("scanner", "settings", "output", "source" if scanning else "input"):
+            if getattr(args, name) is None:
+                p.error("File mode requires --" + name)
+        for name, default in (("nodes", 1), ("ranks_per_node", 1), ("memory_gib", 8)):
+            if getattr(args, name) is None:
+                setattr(args, name, default)
+            if getattr(args, name) < 1:
+                p.error("Resource values must be positive integers")
+        args.strategy = "conventional" if args.strategy == "streaming" else args.strategy or "onfly"
+        for key in ("OMP_NUM_THREADS", "OPENBLAS_NUM_THREADS", "MKL_NUM_THREADS", "NUMEXPR_NUM_THREADS"):
+            os.environ[key] = "1"
+        os.environ.update(OMP_DYNAMIC="FALSE", OMP_WAIT_POLICY="PASSIVE")
+        from miphys.runner import launch
+        try:
+            return launch(args, scanning, plan)
+        except (OSError, ValueError, KeyError, TypeError, RuntimeError, MemoryError) as exc:
+            p.error(str(exc))
+    if any(getattr(args, field, None) is not None for field in
+           ("scanner", "source", "settings", "output", "strategy", "projector",
+            "nodes", "ranks_per_node", "memory_gib")) or getattr(args, "recon", None):
+        p.error("Use file arguments or an existing stage, separately")
     folders = [x.resolve() for x in [args.stage] + args.then]
     rank = next((os.environ[k] for k in ("OMPI_COMM_WORLD_RANK", "PMI_RANK", "SLURM_PROCID")
                  if k in os.environ), None)

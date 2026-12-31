@@ -1,18 +1,14 @@
-# MIPHYS Engine v0.4
+# MIPHYS Engine v0.5
 
-The standalone CLI and the optional WEBWORLD HD pathway use the same `runtime/` sources. WEBWORLD retrieves a pinned GitHub commit, verifies its SHA-256 inventory and stages those files for the cluster. Jobs record the runtime digest and, for WEBWORLD runs, the pinned commit in `engine-run.json`. Local CLI runs record a null commit because a working tree can differ from Git.
+Simulate discrete PET measurements and reconstruct them with three-dimensional ordered-subsets expectation maximization (OSEM). Supply your own scanner, source, acquisition settings and reconstruction recipes as separate files. The Engine builds execution plans locally. A Linux checkout with Python, a C++ compiler and MPI can run the examples without a website account or a saved system matrix.
 
-For new WEBWORLD HD On-the-fly jobs, v0.4 distributes detector-pair setup across the selected MPI allocation. Its coordinator prepares and verifies any compact #12 response once per acquisition. See the [HD I/O audit](docs/hd-io.md) for the input contract, remaining disk I/O and qualification commands.
+[Input formats](docs/file-formats.md) · [Saved geometry](docs/stored.md) · [MPI planning](docs/layout.md) · [Validation](docs/validation.md) · [Provenance](docs/provenance.md)
 
-Research software for discrete PET acquisition and three-dimensional OSEM reconstruction. This first extraction runs the production HD single-allocation AB6 implementation on Linux with Python, C++ and MPI. A small synthetic scanner, phantom, measurement generator and independent dense numerical check are included.
+## Build on Linux
 
-**Start here.** Build on the machine that will run the example. The example needs no website, PHP, database, scheduler, user account or external scanner files. It uses a full native grid, three iterations and eight angular subsets, as in the extracted HD implementation.
+Use Python 3.12, Bash, a C++17 compiler with OpenMP and matching MPI development headers, compiler wrapper and launcher. Build for the target CPU. The supplied build uses `-march=native`. Use a Linux environment such as WSL2 for computation on Windows.
 
-## Build
-
-Use Python 3.12, Bash, a C++17 compiler with OpenMP, and the development headers and launcher for the same MPI installation. On Debian or Ubuntu, packages typically include `build-essential`, `python3-venv`, `openmpi-bin` and `libopenmpi-dev`. On Windows use a Linux environment such as WSL2 for computation. Keep runs on a filesystem that supports hard links and file locks.
-
-From the repository root on a Linux machine with those prerequisites installed, run
+From the repository root, run
 
 ```bash
 python3 -m venv .venv
@@ -22,55 +18,106 @@ python build.py --verify
 python build.py
 ```
 
-The build checks the release inventory and compiles `wire.so`, `miphys_osem.so` and `tof311.so` in `runtime/`. The default wrappers are `mpicc` and `g++`. Set `MPI_CC` and `CXX` to change compilers. The production flags include `-march=native`. Build for the intended compute nodes and use matching CPU and MPI environments. Finish building before starting a job.
+The defaults are `mpicc` and `g++`. The build places three shared libraries and their receipt in `runtime/`. Build once before launching jobs. Rebuild after changing runtime versions, MPI installations or target CPUs.
 
-## Run a complete experiment
+## Acquire and run two reconstructions
 
-Use a fresh folder for each acquisition. The example uses two local MPI ranks. If only one slot is available, append `--ranks 1` to the fixture generation command.
-
-```bash
-python examples/make_fixture.py runs/demo --mode ultrafast
-python acquisition.py runs/demo/acquisition/ab6 --then runs/demo/recon --trace
-python examples/check_fixture.py runs/demo
-```
-
-The example builds a verified 16-face, 96-crystal scanner with 2,000 incident detector pairs and a 12 × 12 × 2 activity grid. The 60-second F-18 simulation yielded **64,893** coincidences with the reference software and seed 781. The checker tests measured counts, forward predictions on occupied bins, eight sensitivity volumes, backprojection numerators, and all 24 subset images against a dense NumPy calculation. Without `--trace`, it checks the readout and the three iteration images.
-
-- Open `runs/demo/recon/reconstruction.nii` for the final FP64 volume in scanner coordinates.
-- Inspect `runs/demo/acquisition/readout/blocks.json` for detector blocks, units, exposure and measurement provenance.
-- Inspect `runs/demo/acquisition/ab6/batch-status.json` for completion and resident resource reuse.
-- Inspect `runs/demo/recon/summary.json` and `timings.tsv` for checksums, iteration records and per-rank timing.
-
-## Run acquisition and reconstruction separately
-
-This example generates an ordered incident pair list directly from the scanner and grid. No saved voxel projector is required for either stage. See [On-the-fly](docs/on-the-fly.md) for the data boundary, optional effects and recovery rules.
+The [example files](examples/files) describe a synthetic 96-crystal ring, F-18 activity, a 60-second acquisition with expected coincidences, randoms (#8) and directional detector response (#12). The first reconstruction omits the directional correction. The second enables it. Both include the randoms correction.
 
 ```bash
-python examples/make_fixture.py runs/separate --mode onfly --expected
-python acquisition.py runs/separate/acquisition/ab6
-python reqon.py runs/separate/recon --input runs/separate/acquisition/readout --trace
-python examples/check_fixture.py runs/separate
+f=examples/files
+python acquisition.py \
+  --scanner "$f/scanner.json" --source "$f/source.json" \
+  --settings "$f/acquisition.json" --strategy onfly \
+  --recon "$f/recon-off.json" --recon "$f/recon-on.json" \
+  --ranks-per-node 2 --memory-gib 8 --output runs/measurements
 ```
 
-The two commands start separate MPI sessions. The reconstruction consumes an existing readout and its frozen metadata. The dense checker also reads the original activity so that it can independently predict the counts. Use `--then STAGE` for each additional prepared reconstruction in a shared session. UltraFast holds compatible geometry across stages in that session.
+This launches one MPI job. It prepares the detector pairs and calibration, simulates one measurement dataset and runs the recipes in order. Omit both `--recon` arguments for acquisition alone. Add `--check` to preview inputs and per-node memory without creating output. The engine checks actual pair counts and routing inside MPI. A dry run checks metadata and estimates. It cannot prove every payload is intact or predict peak usage exactly.
 
-## Execution choices
+The example yields 2,000 accepted incident pairs and approximately 41,548.83 expected coincidences. Fractional expectations are intentional. Set `poisson` to `true` in a new acquisition settings file for sampled integer counts.
 
-| Mode | Behavior |
+## Reconstruct existing measurements
+
+Pass the completed measurement directory, the same scanner and a reconstruction recipe. Use a fresh output path each time.
+
+```bash
+python reqon.py \
+  --scanner examples/files/scanner.json --input runs/measurements \
+  --settings examples/files/recon-on.json --strategy onfly \
+  --ranks-per-node 2 --memory-gib 8 --output runs/repeat
+```
+
+ReQon creates a new plan from the sealed acquisition. No original activity image, source JSON, acquisition settings file, previous stage plan or website is needed. A missing readout stops the job. To change the scanner or simulated physics, acquire new measurements.
+
+## Use Python
+
+From the repository root, use the same filenames as the CLI. Each call launches one isolated local MPI session, returns the absolute output path on success and raises `subprocess.CalledProcessError` if the command fails. A successful `check=True` returns `None`. Use the CLI under a scheduler for multi-node work.
+
+```python
+from pathlib import Path
+from miphys import acquire, reconstruct, iter_counts
+
+f = Path("examples/files")
+data = acquire(
+    scanner=f / "scanner.json", source=f / "source.json",
+    settings=f / "acquisition.json", strategy="onfly",
+    recon=[f / "recon-off.json", f / "recon-on.json"],
+    ranks=2, memory_gib=8, output="runs/python-data",
+)
+print(sum(block.sum() for faces, block in iter_counts(data)))
+result = reconstruct(
+    scanner=f / "scanner.json", input=data,
+    settings=f / "recon-on.json", strategy="onfly",
+    ranks=2, memory_gib=8, output="runs/python-recon",
+)
+print(result / "reconstruction.nii")
+```
+
+The optional `projector` keyword supplies a saved V2 weights directory. Omit `recon` for acquisition alone. To inspect individual files, use `from miphys import inputs` and call `inputs.scanner(path)`, `inputs.source(path)`, `inputs.acquisition(path)` or `inputs.reconstruction(path)`. The [file guide](docs/file-formats.md) includes a NumPy volume generator and details of dimensions, units, coordinates, calibration and count settings.
+
+## Outputs
+
+| Location relative to the acquisition | Contents |
 | --- | --- |
-| `ultrafast` | Keep rank-owned geometry and reusable operators resident across compatible stages. |
-| `conventional` | Process precomputed coefficients in the groups specified by the execution plan. |
-| `onfly` | Keep incident pairs local to the allocation and compute 16-ray finite-face geometry on demand. |
+| `ab6/batch-status.json` | All-stage status and completed stage count. A complete acquisition can coexist with an unfinished reconstruction. |
+| `ab6/engine-run.json`, `ab6/file-inputs.json` | Runtime digest, driver hashes, input identities, chosen strategy, memory estimate and ordered recipes |
+| `ab6-measurement.json`, `readout/blocks.json` | Measurement seal, detector-pair inventory, physical count totals and exposure metadata |
+| `readout/arrays-v150.json`, `readout/values-*.npybin` | Indexed, lossless NumPy records in one stream. `iter_counts` yields zero-based face pairs and raw expected FP64 or sampled int64 count arrays. |
+| `recon-01/`, `recon-02/` | One directory per requested reconstruction. Each contains `reconstruction.nii`, `summary.json`, iteration images and timings. |
 
-Choose the mode when preparing the plan. The engine checks placement and eligibility before using it. The example accepts `--expected` to replace sampled integer counts with noise-free expected counts. Full-size traces can consume substantial storage. Enable them only for diagnostics.
+Separate ReQon writes its reconstruction directly under its own output directory. Keep the complete measurement directory at its original absolute path. It contains scanner metadata, correction inputs and measurement identities. A saved V2 projector must also remain at its original path. Absolute paths participate in the seals in this release. Keep your original source separately if you want to repeat the simulation. ReQon needs only the frozen acquisition metadata and correction data alongside the measured counts and matching scanner.
 
-For production-sized input, use a prepared HD stage as described in [the input guide](docs/inputs.md). The included example is a working reference for building the files programmatically. This release does not translate arbitrary WEBWORLD exports or create all production scanner, detector-response and background caches. Browser execution, Monte Carlo acquisition, listmode import and other OSEM schedules remain outside v0.4.
+## Strategies and resource limits
 
-## Verification and release
+| Strategy | Acquisition input | Reconstruction |
+| --- | --- | --- |
+| `onfly` (default) | Native grid and ring geometry. Each rank generates its pairs in memory and traces 16 rays per pair. | Recreates the matched pairs inside MPI. No stored voxel coefficients. |
+| `ultrafast` | Supply `--projector PATH` to a compatible, verified V2 weights directory. | Keeps rank-owned coefficients resident across the job. |
+| `streaming` or `conventional` | Supply the same V2 inputs as UltraFast. | Reads groups of saved coefficients within the memory budget. Recorded internally as `conventional`. |
+
+ReQon can switch between the two saved modes. On-the-fly acquisitions retain their matrix-free identity. See [a complete saved example](docs/stored.md). The default resource settings are one node, one MPI rank and an 8 GiB planning budget. The engine does not request scheduler resources itself.
+
+To launch inside an existing allocation, match the launcher's rank count and consecutive ranks per node to the plan. Stage the built checkout and inputs on paths visible to the allocation. For example, on a host with two MPI slots, run
+
+```bash
+mpiexec -n 2 python -u acquisition.py --mpi \
+  --nodes 1 --ranks-per-node 2 --memory-gib 8 \
+  --scanner examples/files/scanner.json --source examples/files/source.json \
+  --settings examples/files/acquisition-basic.json --output runs/geometry-only
+```
+
+For Slurm, replace the launcher prefix with the site's MPI-compatible `srun` invocation. Include `--mpi` to prevent a second launch. Use one CPU per rank and block placement. [Memory estimates](docs/layout.md) and [I/O behavior](docs/hd-io.md) describe the initial and resolved plans.
+
+## Scope and tests
+
+The file interface currently supports physical-crystal rings, native XYZ grids, expected or Poisson counts, optional randoms and a calibrated directional detector model. On-the-fly also supports a native voxel attenuation map (#3). HD uses the full native grid, three iterations and eight angular subsets. For #12-off comparison against directional measurements the solver reports and excludes structural zeros. Read the support audit with the images.
+
+Existing [prepared AB6 stage commands](docs/inputs.md) remain available. Other legacy physics options still require prepared inputs. The file interface does not import arbitrary website jobs, Monte Carlo or listmode data. Browser and scheduler interfaces are maintained separately.
 
 ```bash
 python -m unittest discover -s tests -v
-python tests/qualify.py
+python tests/qualify_files.py
 ```
 
-See [local numerical results and their limits](docs/validation.md), [source and data provenance](docs/provenance.md), and [GitHub release process](docs/github.md). This is a research development snapshot. No open-source license has been selected for this distribution.
+The second command needs two MPI slots. Use `--trace` on small runs for subset-level diagnostics. Traces can consume substantial storage. See [qualification details](docs/validation.md) and the [release process](docs/github.md). This is a research development version. No project software license has been selected.

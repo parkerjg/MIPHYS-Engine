@@ -37,6 +37,6 @@ def scan(path):
 if __name__=='__main__':
     out = csv.writer(sys.stdout,lineterminator='\n')
     out.writerow(['path',*families])
-    files = list(root.glob('*.py'))+[root/'runtime'/line.split('  ',1)[1]
+    files = list(root.glob('*.py'))+list((root/'miphys').glob('*.py'))+[root/'runtime'/line.split('  ',1)[1]
              for line in (root/'runtime/SHA256SUMS').read_text().splitlines()]
     for p in sorted(files):out.writerow([p.relative_to(root).as_posix(),*scan(p)])

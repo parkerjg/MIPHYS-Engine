@@ -1,0 +1,11 @@
+{
+  "schema": "miphys-reconstruction-v1",
+  "algorithm": "osem",
+  "iterations": 3,
+  "subsets": 8,
+  "corrections": {
+    "empiricalDetector": false,
+    "randoms": false,
+    "attenuation": false
+  }
+}

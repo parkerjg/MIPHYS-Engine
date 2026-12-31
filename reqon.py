@@ -1,4 +1,4 @@
-"""Reconstruct existing MIPHYS HD measurements in a new MPI session."""
+"""Reconstruct existing HD measurements from files or a prepared stage."""
 from cli import main
 
 if __name__ == "__main__":

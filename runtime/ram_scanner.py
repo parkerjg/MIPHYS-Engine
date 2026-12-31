@@ -7,6 +7,24 @@ import time
 import numpy as np
 from plan import digest, atomic
 
+# A file-driven run retains the input only on the MPI coordinator. Its
+# measurement seals bind the byte digest, never a source filename or raster.
+_activity = None
+
+
+def supply_activity(values):
+    global _activity
+    _activity = np.ascontiguousarray(values, dtype='<f8')
+    _activity.setflags(write=False)
+    return hashlib.sha256(_activity).hexdigest()
+
+
+def activity(request):
+    if _activity is None or hashlib.sha256(_activity).hexdigest() != request['nativeActivitySha256']:
+        raise ValueError('Native activity missing or changed on the coordinator')
+    return _activity
+
+
 vectors = {}
 table_cache = {}
 angular_bytes = {}
@@ -153,7 +171,7 @@ def check_memory(m, scanner, execution):
         usage[0] = cost['extra']+sum(rx[1:])+max(rx)
         for i,(total,largest,n) in enumerate(sizes):
             fixed = (0 if direct else nd*324)+8*nv*(13 if i else 23)+largest*24+total+n
-            if cost['generate']:fixed=max(fixed,24*nv+16*total+32*pos*pos)
+            if cost['generate']:fixed=max(fixed,24*nv+16*total+32*pos*pos+(0 if direct else nd*324))
             usage[i//per]+=fixed+576*1048576+cost['lookup']+1400*n
         print('Exact route estimate, peak GiB/node',round(max(usage)/2**30,2),flush=True)
         if max(usage)>cost['limit']:
@@ -202,6 +220,42 @@ def materialize(config, acq, q, m, samples, w):
 FILES = {'request.json':'request','execution.json':'execution','scanner-plan.json':'scanner'}
 
 
+def _share_response(w, scanner):
+    """Send a single verified compact response through the existing tree."""
+    if scanner['compact']:
+        from forward import read_tables
+        folder = Path(scanner['compact'])
+        for name in ('manifest.json','verification.json','complete.json'):
+            path = folder/name
+            immutable[path] = fan(w,None if w.rank else path.read_bytes())
+        tables = read_tables(scanner) if not w.rank else None
+        if not w.rank:
+            buf = io.BytesIO()
+            np.savez(buf,**tables)
+        expected = fan(w,None if w.rank else hashlib.sha256(buf.getbuffer()).digest())
+        payload = fan(w,None if w.rank else buf.getvalue())
+        if hashlib.sha256(payload).digest()!=expected:raise ValueError('MPI detector broadcast mismatch')
+        if w.rank:
+            with np.load(io.BytesIO(payload),allow_pickle=False) as packed:
+                tables = {name:packed[name] for name in packed.files}
+        table_cache[scanner['responseManifestSha256']] = tables
+
+
+def share_saved(w, config, acq):
+    """Distribute the large common manifests once for file-driven V2 jobs."""
+    first = Path(config['stages'][0]['folder'])
+    path = first / 'scanner-plan.json'
+    immutable[path] = fan(w, None if w.rank else path.read_bytes())
+    scanner = json.loads(immutable[path])
+    for item in config['stages']:
+        if item['scanner'] != hashlib.sha256(immutable[path]).hexdigest():
+            raise ValueError('File stages have different scanner identities')
+        immutable[Path(item['folder']) / 'scanner-plan.json'] = immutable[path]
+    for item in (acq / 'request.json', Path(scanner['geometry']) / 'manifest.json'):
+        immutable[item] = fan(w, None if w.rank else item.read_bytes())
+    _share_response(w, scanner)
+
+
 def setup(w,config,workspace):
     if config['strategy']!='onfly': return
     start = time.monotonic()
@@ -229,12 +283,13 @@ def setup(w,config,workspace):
     acq = Path(acq)
     base = acq/'ram-scanner'/'weights'
     m,samples = generate(w,spec,base,scanning,limit)
-    if not w.rank and scanning:
+    if not w.rank:
         check_memory(m,json.loads((first/'scanner-plan.json').read_bytes()),ex)
-        materialize(config,acq,q,m,samples,w)
+        if scanning:
+            materialize(config,acq,q,m,samples,w)
     if ac:
         from otf_attenuation import mpi_factors
-        mpi_factors(w,acq,q if not w.rank else None,m,scanning)
+        mpi_factors(w,acq,q if not w.rank else None,m,scanning,workspace)
     if not w.rank and scanning:
         import miphys_ab6_inline as inline
         atomic(acq/'request.json',q)
@@ -253,24 +308,8 @@ def setup(w,config,workspace):
     check_segments(scanner,base,m)
     if hashlib.sha256(read(base/'manifest.json')).hexdigest()!=scanner['geometryManifestSha256']:
         raise ValueError('MPI geometry digest mismatch')
-    if scanner['compact']:
-        from forward import read_tables
-        folder = Path(scanner['compact'])
-        for name in ('manifest.json','verification.json','complete.json'):
-            path = folder/name
-            immutable[path] = fan(w,None if w.rank else path.read_bytes())
-        tables = read_tables(scanner) if not w.rank else None
-        if not w.rank:
-            buf = io.BytesIO()
-            np.savez(buf,**tables)
-        expected = fan(w,None if w.rank else hashlib.sha256(buf.getbuffer()).digest())
-        payload = fan(w,None if w.rank else buf.getvalue())
-        if hashlib.sha256(payload).digest()!=expected:raise ValueError('MPI detector broadcast mismatch')
-        if w.rank:
-            with np.load(io.BytesIO(payload),allow_pickle=False) as packed:
-                tables = {name:packed[name] for name in packed.files}
-        table_cache[scanner['responseManifestSha256']] = tables
-    else:
+    _share_response(w, scanner)
+    if not scanner['compact']:
         path = base/m['angularDistribution']['file']
         angular_bytes[str(path)] = fan(w,None if w.rank else path.read_bytes())
     if not w.rank:

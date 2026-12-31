@@ -184,10 +184,10 @@ def acquisition(root,s,op,progress=lambda p:None,*,background_only=False):
     # In a matrix-free AB6 job, the primary projection is performed exactly once,
     # in acquire.py. The one-photon singles model is independent of that result.
     if background_only and (s.get('kind')!='acquisition' or s.get('matchedRandomsVersion')!=1
-            or op.manifest.get('contract')!='miphys-otf-pair-plan-v1'
+            or op.manifest.get('contract') not in ('miphys-otf-pair-plan-v1','miphys-merged-angular-projector-v2')
             or not s['acquisitionPhysics'].get('randoms') or s.get('scatterModel')
             or s.get('rateEffectsModel') or s.get('crystalCalibration')):
-        raise ValueError('Expected a matched, matrix-free randoms request without scatter or rate effects')
+        raise ValueError('Expected a matched AB6 randoms request without scatter or rate effects')
     root=Path(root);k=validate(s);d=s['randomsModel'];opt=d['settings'];cfg=op.manifest['configuration']
     if cfg.get('endpointPsf'): raise ValueError('Singles requires a projector without embedded endpoint PSF')
     (root/'randoms-report.json').unlink(missing_ok=True)
@@ -201,7 +201,15 @@ def acquisition(root,s,op,progress=lambda p:None,*,background_only=False):
     # Acollinearity changes pair correlation, not the isotropic photon marginal.
     # Do NOT use the Gaussian image-surrogate photon-source.npy for singles.
     source=root/('annihilation-source.npy' if s.get('positronRangeModel') else 'truth.npy')
-    points,weights=source_nodes(arrays.load(source,mmap_mode=None if s.get('ramPlan') else 'r'),cfg,opt['sourceGrid'])
+    if s.get('nativeActivitySha256'):
+        from ram_scanner import activity
+        density=activity(s)
+        source_sha=s['nativeActivitySha256']
+    else:
+        density=arrays.load(source,mmap_mode=None if s.get('ramPlan') else 'r')
+        source_sha=psf.digest(source)
+    points,weights=source_nodes(density,cfg,opt['sourceGrid'])
+    del density
     if not len(points): raise ValueError('No retained activity for singles')
     transmission=None
     if s.get('acquisitionPhysics',{}).get('attenuation'):
@@ -279,7 +287,7 @@ def acquisition(root,s,op,progress=lambda p:None,*,background_only=False):
     with (folder/'singles.csv').open('w',newline='') as f:
         out=csv.writer(f);out.writerow(['detector_id','singles_start_cps','expected_singles_counts'])
         out.writerows(zip(response.ids,singles,singles*i1))
-    identity=hashlib.sha256(json.dumps(dict(model=d,countModel=s['countStatisticsModel'],source=psf.digest(source),singles=psf.digest(folder/'singles-start-cps.npy'),projector=psf.digest(op.root/'manifest.json'),readout=response.model,acceptance=c['rule'],implementation=psf.digest(Path(__file__))),sort_keys=True).encode()).hexdigest()
+    identity=hashlib.sha256(json.dumps(dict(model=d,countModel=s['countStatisticsModel'],source=source_sha,singles=psf.digest(folder/'singles-start-cps.npy'),projector=psf.digest(op.root/'manifest.json'),readout=response.model,acceptance=c['rule'],implementation=psf.digest(Path(__file__))),sort_keys=True).encode()).hexdigest()
     if not background_only:
         measured=root/'detector-readout';meta=psf.inventory(measured,response.model);old={tuple(v['faces']):v for v in meta['blocks']}
     blocks=[];bg_blocks=[];total=primary=0.;factor=2*d['windowNs']*1e-9*i2/k if s.get('acquisitionPhysics',{}).get('randoms') else 0.

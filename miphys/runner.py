@@ -1,0 +1,290 @@
+"""Plan a file-driven HD acquisition or a fresh ReQon session on the coordinator."""
+import hashlib
+import json
+import os
+from pathlib import Path
+import socket
+import subprocess
+import sys
+import uuid
+
+from . import _local_modules
+
+_local_modules()
+
+from build import RUNTIME, check_build, verify
+from plan import atomic, digest
+from . import inputs, layout, stored
+
+DATASET = 'miphys-hd-measurements-v1'
+
+
+def read(path):
+    return json.loads(path.read_bytes())
+
+
+def geometry(path, expected):
+    raw = (path / 'manifest.json').read_bytes()
+    if hashlib.sha256(raw).hexdigest() != expected:
+        raise ValueError('Geometry manifest differs from the selected scanner')
+    return json.loads(raw)
+
+
+def _native_config(src, settings):
+    cfg = {key: src[key] for key in ('grid', 'fovMm', 'centerMm', 'nativeSliceMm')}
+    return dict(cfg, maxObliquityDeg=settings['maxObliquityDeg'],
+                maxRingDifference=settings['maxRingDifference'])
+
+
+def _new(args, acq, device):
+    from ram_scanner import supply_activity
+    spec = inputs.acquisition(args.settings)
+    src = inputs.source(args.source)
+    cfg = _native_config(src, spec)
+    model = device['model'] if spec['empiricalDetector'] else None
+    if spec['empiricalDetector'] and not model:
+        raise ValueError('Acquisition #12 requires a scanner calibration')
+    if spec['attenuation'] and src['attenuation'] is None:
+        raise ValueError('Acquisition #3 requires an attenuation map')
+    scene = device['scene']
+    ram = manifest = None
+    if args.strategy == 'onfly':
+        if args.projector is not None:
+            raise ValueError('Omit --projector for onfly acquisition')
+        ram, descriptor, scanner = layout.onfly(scene, cfg, model)
+        scanner['geometry'] = str(acq / 'ram-scanner/weights')
+    else:
+        if args.projector is None:
+            raise ValueError('Saved strategies require --projector pointing to V2 weights')
+        if spec['attenuation']:
+            raise ValueError('Use onfly for file-based acquisitions with attenuation')
+        scanner = stored.inspect(args.projector, scene, cfg)
+        descriptor = dict(geometryManifestSha256=scanner['geometryManifestSha256'])
+        manifest = geometry(Path(scanner['geometry']), descriptor['geometryManifestSha256'])
+        if model:
+            scanner.update(detectorOperator='directional', dimensions=device['dimensions'])
+    physics = dict(countStatistics=True, empiricalDetector=bool(model),
+                   randoms=bool(spec['randoms']), attenuation=spec['attenuation'])
+    q = dict(kind='acquisition', fileContract=DATASET, scannerSha256=device['sha256'],
+             nativeGrid=cfg, pipelineRunId=uuid.uuid4().hex, cache=scanner['geometry'],
+             mergedProjectorV286=descriptor, experiment=scene, acquisitionPhysics=physics,
+             countStatisticsModel=inputs.counts(src, spec), response='geometric-density-v1',
+             nativeActivitySha256=supply_activity(src['activity']),
+             inlineAb6Version='experiment-ab6-inline-v2', compactPipelineVersion=301,
+             nodes=args.nodes, workers=args.ranks_per_node, memoryGbPerNode=args.memory_gib)
+    if ram:
+        q['ramPlan'] = ram
+    if spec['randoms']:
+        q.update(randomsModel=spec['randoms'], matchedRandomsVersion=1)
+    if model:
+        q['empiricalDetectorModel'] = model
+    return q, scanner, manifest, src
+
+
+def _existing(args, acq, device):
+    """Recover the forward model from the sealed measurement, without a source or old stages."""
+    q = read(acq / 'request.json')
+    if q.get('fileContract') != DATASET or q.get('kind') != 'acquisition':
+        raise ValueError('Expected a file-mode HD measurement directory. Use prepared stages for legacy data.')
+    if q['scannerSha256'] != device['sha256'] or q['experiment'] != device['scene']:
+        raise ValueError('Scanner or calibration differs from the acquisition')
+    sealed = read(acq / 'ab6-measurement.json')
+    readout = acq / 'readout'
+    if (not (acq / 'complete').is_file() or sealed.get('contract') != 'miphys-inline-ab6-readout-v2'
+            or sealed['pipelineRunId'] != q['pipelineRunId']
+            or sealed['acquisitionRequestSha'] != digest(acq / 'request.json')
+            or sealed['readoutSha256'] != digest(readout / 'blocks.json')
+            or sealed['readout'] != str(readout)):
+        raise ValueError('Incomplete, changed or relocated acquisition')
+    desc = q['mergedProjectorV286']
+    root = Path(q['cache'])
+    m = geometry(root, desc['geometryManifestSha256'])
+    if q.get('ramPlan'):
+        if args.strategy != 'onfly' or args.projector is not None:
+            raise ValueError('Use onfly without --projector for this matrix-free acquisition')
+        if (sealed.get('mpiScanner') != desc or root != acq / 'ram-scanner/weights'
+                or m.get('pairVerification', {}).get('passed') is not True
+                or m['configuration'] != q['ramPlan']['estimate']['configuration']):
+            raise ValueError('Detector inventory changed')
+        from geometric_detector import dimensions
+        segments = [dict(chunk=i, offset=0, rows=c['pairs'], path=str(root / c['folder'] / 'pairs.bin'),
+                         sha256=c['files']['pairs.bin']['sha256'])
+                    for i, c in enumerate(m['chunks']) if c['pairs']]
+        scanner = dict(geometry=str(root), geometryManifestSha256=desc['geometryManifestSha256'],
+                       compact=None, responseManifestSha256=None, detectorOperator='geometric',
+                       detectorModels={}, dimensions=dimensions(q), incidentPairs=m['pairs'],
+                       parts=[dict(rank=0, lo=0, hi=m['pairs'], segments=segments)])
+    else:
+        if args.strategy == 'onfly':
+            raise ValueError('For this stored acquisition use ultrafast or conventional')
+        if args.projector is not None and args.projector.resolve() != root:
+            raise ValueError('Projector path differs from the acquisition')
+        scanner = stored.inspect(root, device['scene'], q['nativeGrid'])
+        if scanner['geometryManifestSha256'] != desc['geometryManifestSha256']:
+            raise ValueError('Stored geometry changed')
+    if q['acquisitionPhysics']['empiricalDetector']:
+        folder = Path(desc['responseRoot']) / 'compact-response'
+        cm = geometry(folder, desc['responseManifestSha256'])
+        if device['model']['sha256'] != desc['modelSha256'] or cm['key'] != desc['responseKey']:
+            raise ValueError('Calibration identity changed')
+        scanner.update(compact=str(folder), responseManifestSha256=desc['responseManifestSha256'],
+                       detectorOperator='directional', dimensions=cm['dimensions'])
+    if q['acquisitionPhysics']['attenuation']:
+        path = acq / 'attenuation.f32'
+        if q['attenuationMap']['path'] != str(path) or digest(path) != q['attenuationMap']['sha256']:
+            raise ValueError('Saved attenuation map changed')
+    return q, scanner, m
+
+
+def _stage_request(acq, q, recipe):
+    flags = recipe['corrections']
+    cfg = q['nativeGrid']
+    common = {k: q[k] for k in ('pipelineRunId', 'cache', 'mergedProjectorV286', 'response',
+                                'compactPipelineVersion', 'countStatisticsModel',
+                                'matchedRandomsVersion', 'randomsModel') if k in q}
+    comparison = q['acquisitionPhysics']['empiricalDetector'] and not flags['empiricalDetector']
+    return dict(common, **recipe, kind='reconstruction', acquisition=str(acq),
+                selection=dict(start_native=0, slices=cfg['grid'][2], slice_mm=cfg['nativeSliceMm']),
+                reportUnsupportedMcBins=comparison)
+
+
+def prepare(args, scanning, plan, release):
+    """Call once. Caller owns the MPI launch and the acquisition activity lifetime."""
+    from miphys_ab6_inline import bind
+    out = args.output.resolve()
+    if out.exists() or args.output.is_symlink():
+        raise FileExistsError(f'Choose a new output directory. Already exists at {out}')
+    device = inputs.scanner(args.scanner)
+    recipes = [inputs.reconstruction(p) for p in (args.recon if scanning else [args.settings])]
+    if scanning:
+        acq = out
+        q, scanner, manifest, src = _new(args, acq, device)
+    else:
+        acq = args.input.resolve(strict=True)
+        if acq.name == 'readout' and (acq / 'blocks.json').is_file():
+            acq = acq.parent
+        if acq in out.parents:
+            raise ValueError('Select a new reconstruction directory outside the measurement dataset')
+        q, scanner, manifest = _existing(args, acq, device)
+    physics = q['acquisitionPhysics']
+    for i, recipe in enumerate(recipes, 1):
+        for name, enabled in recipe['corrections'].items():
+            if enabled and not physics[name]:
+                raise ValueError(f'Reconstruction {i} requests {name} absent from the acquisition')
+    options = dict(acquire=scanning, stages=int(scanning)+len(recipes), manifest=manifest,
+                   mode=args.strategy, randoms=physics['randoms'],
+                   corrections=[r['corrections'] for r in recipes])
+    def execution():
+        return layout.execution(scanner, args.nodes, args.ranks_per_node, args.memory_gib, **options)
+    ex = execution()
+    if args.strategy != 'onfly':
+        stored.verify_splits(scanner, ex, check=args.check or scanning)
+    if not scanning:
+        from matched_readout import read_manifest
+        r = _stage_request(acq, q, recipes[0])
+        if physics['randoms']:
+            r['randomsBackgroundSha256'] = digest(acq / 'randoms-v104/background/blocks.json')
+        read_manifest(acq / 'readout', dict(acq=acq, q=q, r=r), scanner)
+    mem = ex['memory']
+    print(f"HD {args.strategy} | {args.nodes} x {args.ranks_per_node} ranks | "
+          f"{mem['peakGiB']:.2f} GiB/node estimated, {mem['usableGiB']:.2f} usable | "
+          f"{len(recipes)} reconstruction(s)", flush=True)
+    if mem['planningOnly']:
+        print('Pair inventory and exact route memory will be checked in MPI.', flush=True)
+    for index, recipe in enumerate(recipes, 1):
+        print(f"Reconstruction {index} | OSEM 3 x 8 | {recipe['corrections']}", flush=True)
+    if args.check:
+        print('Input and layout checks passed. No output created.', flush=True)
+        return
+    out.mkdir(parents=True, exist_ok=False)
+    if scanning:
+        if physics['attenuation']:
+            q.update(attenuationMap=inputs.freeze_attenuation(src, acq), savedAttenuationVersion=309)
+        if args.strategy == 'onfly':
+            atomic(acq / 'request.json', q)
+        else:
+            stored.prepare(acq, q, scanner)
+            ex = execution()  # Confirm the actual compact-response footprint.
+            stored.verify_splits(scanner, ex)
+        # AB6's forward stage uses the acquisition operator, independently of
+        # the ordered correction choices for the following stages.
+        forward = {k: physics[k] for k in ('randoms', 'empiricalDetector', 'attenuation')}
+        folders = [acq / 'ab6'] + [out / f'recon-{i+1:02d}' for i in range(len(recipes))]
+        recipes.insert(0, dict(iterations=3, subsets=8, corrections=forward))
+    else:
+        folders = [out]
+    for folder, recipe in zip(folders, recipes):
+        if scanning:
+            folder.mkdir()
+        atomic(folder / 'request.json', _stage_request(acq, q, recipe))
+        atomic(folder / 'scanner-plan.json', scanner)
+        atomic(folder / 'execution.json', dict(ex, scannerRun=str(folder),
+               scannerPlan=str(folder / 'scanner-plan.json'), matchedReadout=str(acq / 'readout')))
+        if physics['randoms'] and not (scanning and q.get('ramPlan')):
+            bind(folder)
+    config, _, _ = plan(folders, scanning, None if scanning else acq / 'readout', release)
+    base = RUNTIME.parent
+    drivers = [base / name for name in ('acquisition.py', 'reqon.py', 'cli.py', 'build.py')]
+    drivers.extend(sorted((base / 'miphys').glob('*.py')))
+    atomic(folders[0] / 'file-inputs.json', dict(
+        contract=DATASET, scannerSha256=q['scannerSha256'],
+        nativeActivitySha256=q['nativeActivitySha256'], runtimeSha256=release,
+        drivers={str(p.relative_to(base)): digest(p) for p in drivers},
+        grid=q['nativeGrid'], memory=ex['memory'], mode=ex['mode'],
+        acquisition=bool(scanning), reconstructions=recipes[int(scanning):]))
+    config['dataset'] = str(acq)
+    return config
+
+
+def launch(args, scanning, plan):
+    """Start a single MPI lifetime. Only rank zero reads external scientific inputs."""
+    worker = args.mpi or any(k in os.environ for k in ('OMPI_COMM_WORLD_RANK', 'PMI_RANK', 'SLURM_PROCID'))
+    if args.check and not worker:
+        return prepare(args, scanning, plan, verify())
+    ranks = args.nodes * args.ranks_per_node
+    if ranks > 131072:
+        raise ValueError('Too many MPI ranks')
+    if not worker:
+        if args.nodes != 1:
+            raise ValueError('Use the site launcher with --mpi for multi-node runs')
+        check_build()
+        cmd = ['mpiexec', '-n', str(ranks), sys.executable, '-u', str(Path(sys.argv[0]).resolve()),
+               '--mpi', *sys.argv[1:]]
+        raise SystemExit(subprocess.call(cmd))
+    from exchange import Wire
+    from ram_scanner import gather, share
+    from engine_v02 import execute
+    w = Wire(RUNTIME / 'wire.so')
+    config = None
+    try:
+        if w.size != ranks:
+            raise ValueError(f'Launcher supplied {w.size} ranks, expected {ranks}')
+        hosts = gather(w, [socket.gethostname()])
+        if not w.rank:
+            per = args.ranks_per_node
+            if len(set(hosts)) != args.nodes or any(
+                    len(set(hosts[i:i+per])) != 1 for i in range(0, ranks, per)):
+                raise ValueError('MPI hosts must match --nodes with consecutive --ranks-per-node slots')
+            release = verify()
+            if not args.check:
+                check_build()
+            config = prepare(args, scanning, plan, release)
+        config = share(w, config)
+    except BaseException as exc:
+        print(f'HD input preparation failed on rank {w.rank}: {exc}', file=sys.stderr, flush=True)
+        w.lib.die()
+        raise
+    if args.check:
+        if w.lib.done():
+            raise RuntimeError('MPI finalization failed')
+        return
+    if args.strategy != 'onfly':
+        from ram_scanner import share_saved
+        try:
+            share_saved(w, config, Path(config['dataset']))
+        except BaseException as exc:
+            print(f'Failed to distribute the saved scanner: {exc}', file=sys.stderr, flush=True)
+            w.lib.die()
+            raise
+    workspace = Path(config['stages'][0]['folder'])
+    execute(config, workspace, trace=args.trace, wire=w)

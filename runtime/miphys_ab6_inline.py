@@ -52,11 +52,18 @@ def prepare(root):
         raise ValueError('Missing prerequisite background or angular setup')
     cfg = geometry['configuration']
     stage(root, 'Preparing the native AB6 source')
-    raw = gzip.decompress(base64.b64decode(q['sourceGzip'], validate=True))
-    truth = np.frombuffer(raw, dtype='<f4').reshape(cfg['grid'][::-1]).astype(float)
+    if q.get('nativeActivitySha256'):
+        from ram_scanner import activity
+        truth = activity(q)
+        if list(truth.shape) != cfg['grid'][::-1]:
+            raise ValueError('Native activity shape differs from the scanner grid')
+    else:
+        raw = gzip.decompress(base64.b64decode(q['sourceGzip'], validate=True))
+        truth = np.frombuffer(raw, dtype='<f4').reshape(cfg['grid'][::-1]).astype(float)
     if not np.isfinite(truth).all() or (truth < 0).any() or not truth.any():
         raise ValueError('Expected finite nonnegative source activity')
-    arrays.save(root/'truth.npy', truth)
+    if not q.get('nativeActivitySha256'):
+        arrays.save(root/'truth.npy', truth)
     if flags.get('crystalVariation'):
         from types import SimpleNamespace
         from miphys_crystals_v107 import state, topology
@@ -145,9 +152,13 @@ def prepare_randoms(root, q):
     manifest = load(base/'manifest.json')
     if (digest(base/'manifest.json') != q['mergedProjectorV286']['geometryManifestSha256']
             or manifest.get('status') != 'complete'
-            or manifest.get('pairVerification', {}).get('passed') is not True
+            or not ((manifest.get('contract') == 'miphys-otf-pair-plan-v1'
+                     and manifest.get('pairVerification', {}).get('passed') is True)
+                    or (manifest.get('contract') == 'miphys-merged-angular-projector-v2'
+                        and manifest.get('step1Verification', {}).get('passed') is True
+                        and manifest['step1Verification'].get('complete') is True))
             or any(q['acquisitionPhysics'].get(k) for k in ('scatter', 'rateEffects'))):
-        raise ValueError('Invalid on-the-fly #8 request or detector pair plan')
+        raise ValueError('Invalid #8 request or unverified projector')
     op = SimpleNamespace(root=base, manifest=manifest)
     if q['acquisitionPhysics'].get('empiricalDetector'):
         from miphys_empirical_detector_v109 import validate

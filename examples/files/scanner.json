@@ -1,0 +1,23 @@
+{
+  "schema": "miphys-scanner-v1",
+  "geometry": {
+    "type": "ring",
+    "faceToFaceCm": 5,
+    "detectorDepthCm": 1,
+    "axialLengthCm": 0.6,
+    "ring": {
+      "blocks": 16
+    },
+    "segmentation": {
+      "mode": "physical-crystals",
+      "crystalSizeTangentialMm": 3,
+      "crystalSizeAxialMm": 3,
+      "miniBlocksTangential": 1,
+      "crystalsPerMiniTangential": 3,
+      "axialBlockRings": 1,
+      "miniBlocksAxial": 1,
+      "crystalsPerMiniAxial": 2
+    }
+  },
+  "calibration": "directional.json"
+}

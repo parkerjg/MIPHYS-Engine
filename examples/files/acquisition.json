@@ -1,0 +1,15 @@
+{
+  "schema": "miphys-acquisition-v1",
+  "durationSeconds": 60,
+  "seed": 781,
+  "poisson": false,
+  "maxObliquityDeg": 90,
+  "empiricalDetector": true,
+  "randoms": {
+    "windowNs": 2.5,
+    "sourceGrid": 2,
+    "detectorTangential": 3,
+    "detectorAxial": 5
+  },
+  "attenuation": false
+}

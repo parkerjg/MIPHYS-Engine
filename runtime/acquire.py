@@ -36,7 +36,11 @@ def load_truth(st):
         raise ValueError(f'Unsupported physics for the AB6 matched acquisition. '
                          f'Check the acquisition physics and model fields: {extra + other_models}')
     path = st['acq']/'truth.npy'
-    truth = np.ascontiguousarray(arrays.load(path, allow_pickle=False), dtype='<f8')
+    if q.get('nativeActivitySha256'):
+        from ram_scanner import activity
+        truth = activity(q)
+    else:
+        truth = np.ascontiguousarray(arrays.load(path, allow_pickle=False), dtype='<f8')
     if truth.shape != tuple(st['shape']) or not np.isfinite(truth).all() or (truth < 0).any() or not truth.any():
         raise ValueError(f'Invalid native-grid acquisition activity at {path}; expected {st["shape"]}')
     return truth.reshape(-1)
@@ -199,7 +203,8 @@ def acquire(args, wire):
             truth = annihilation_source(st, truth, st['rangeReceipt'])
             projected_source = 'annihilation-source.npy'
         projected_sha = truth_sha if projected_source == 'truth.npy' else hashlib.sha256(truth).hexdigest()
-        print(f'Projecting the saved {projected_source} on the {tuple(st["shape"])} activity image '
+        description = 'in-memory source' if st['q'].get('nativeActivitySha256') else projected_source
+        print(f'Projecting the {description} on the {tuple(st["shape"])} activity image '
               f'on {wire.size} persistent acquisition ranks.', flush=True)
     else:
         truth = np.empty(int(np.prod(st['shape'])), dtype='<f8')
@@ -235,7 +240,14 @@ def acquire(args, wire):
     if store.fly:
         if any(store.io[k] for k in ('geometryLoads','geometryPayloadBytes','coefficientReadBytes')):
             raise RuntimeError('Stored geometry in on-the-fly acquisition')
-        atomic(args.out/('onfly-rank-%05d.json'%wire.rank),dict(rank=wire.rank,io=store.io,visits=store.fly.receipt()))
+        row = dict(rank=wire.rank,io=store.io,visits=store.fly.receipt())
+        if st['q'].get('fileContract') == 'miphys-hd-measurements-v1':
+            from ram_scanner import gather as gather_rows
+            rows = gather_rows(wire, [row])
+            if not wire.rank:
+                atomic(args.out/'onfly-ranks.json', rows)
+        else:
+            atomic(args.out/('onfly-rank-%05d.json'%wire.rank),row)
     store.operators.clear()
     # Preserve the summation order across scheduler and transport jitter.
     # This also keeps the rates entering seeded count generation repeatable.
@@ -301,6 +313,12 @@ def acquire(args, wire):
         from tof import publish_planes
         from miphys_tof_v106 import random_weights
         rw=random_weights(st['q']['tofModel'])
+    # One bounded, indexed stream per public acquisition. Leave the original
+    # per-block layout in place for legacy readers and prepared stages.
+    writer = None
+    if st['q'].get('fileContract') == 'miphys-hd-measurements-v1':
+        from miphys_array_store_v150 import Writer, INDEX
+        writer = Writer(args.out, pack_bytes=32*2**20)
     for (a,b), random_rate in face_blocks:
         y = blocks.pop((a,b),None)
         if y is None:
@@ -347,7 +365,10 @@ def acquire(args, wire):
             if expected_counts > 1e18:
                 raise ValueError('Expected dataset exceeds 1e18 counts')
         name = block_name(a,b)
-        np.save(args.out/name, y, allow_pickle=False)
+        if writer is None:
+            np.save(args.out/name, y, allow_pickle=False)
+        else:
+            writer.save(name, y)
         if store.timing:
             sha,count,err,raw_err=publish_planes(args.out,(a,b),y,expected_pair,model,store.timing.width,timing_mean)
             support['tofSha256']=sha
@@ -360,6 +381,8 @@ def acquire(args, wire):
         entries.append(dict(faces=[a,b], file=name, dataSha256=hashlib.sha256(y).hexdigest(),**support))
         signal += int(y.sum(dtype=np.int64)) if y.dtype.kind == 'i' else float(y.sum())
         positive += int(np.count_nonzero(y))
+    if writer is not None:
+        writer.close()
     if store.timing and stream.routes:raise ValueError('Timing stream contains a face pair absent from the scalar acquisition')
     if blocks:
         raise ValueError('Primary blocks missing from the saved randoms inventory')
@@ -367,6 +390,8 @@ def acquire(args, wire):
     if source_signal <= 0 or not np.isfinite(signal):
         raise ValueError('Source produced no finite positive acquisition signal')
     stats = {'rateEffects':rate_record} if rates is not None else {}
+    if writer is not None:
+        stats['arrayIndexSha256'] = digest(args.out / INDEX)
     if store.timing:
         stats['timing']=dict(bins=store.timing.width,positiveTimingBins=positive_timing_bins,detectorPairsChecked=len(entries)*store.pos**2,
                              maxExpectedPairError=max_expected_error,maxMeasuredPairError=max_count_error)
@@ -378,7 +403,7 @@ def acquire(args, wire):
             exposureSeconds=model['exposureSeconds'], isotope=model['isotope'], units='coincidence counts',
             numpyVersion=np.__version__, sampler='Philox' if settings['poisson'] else None)
     atomic(args.out/'blocks.json',dict(contract=receipt['contract'], **stats, complete=True, identity=receipt, blocks=entries,
-           truthSha256=truth_sha, kernelSha256=digest(args.build/'miphys_osem.so'), sourceGridZYX=list(st['shape']), sourceFile=str(st['acq']/projected_source), projectedSourceSha256=projected_sha,
+           truthSha256=truth_sha, kernelSha256=digest(args.build/'miphys_osem.so'), sourceGridZYX=list(st['shape']), sourceFile=None if st['q'].get('nativeActivitySha256') else str(st['acq']/projected_source), projectedSourceSha256=projected_sha,
            attenuation=bool(st['attenuation']), attenuationFolder=str(st['attenuation'][0]) if st['attenuation'] else None,
            positiveBins=positive, measuredSignal=signal, seconds=perf_counter()-start))
     print(f'Complete matched readout: {positive:,} positive bins, signal {signal:.12g}, '

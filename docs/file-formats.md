@@ -1,0 +1,126 @@
+# HD file formats
+
+Pass filenames to the command line or Python API. Each file has one role. A filename inside a JSON document is resolved relative to that document. You can rename the files, keep them in different directories, or use absolute paths. UTF-8 JSON, unique keys and finite numbers are required. Unknown fields in the four public documents are errors.
+
+| Argument | Example file | Purpose |
+|---|---|---|
+| `--scanner` | [scanner.json](../examples/files/scanner.json) | Physical geometry, optional detector acceptance and calibration |
+| `--source` | [source.json](../examples/files/source.json) | Emission grid, scan-start activity and optional attenuation map |
+| Acquisition `--settings` | [acquisition.json](../examples/files/acquisition.json) | Exposure, pair limits and simulated physics |
+| Each inline `--recon` or ReQon `--settings` | [recon-off.json](../examples/files/recon-off.json), [recon-on.json](../examples/files/recon-on.json) | Reconstruction schedule and corrections |
+
+The examples are synthetic. Their detector response and activity have no clinical interpretation. To start with geometry alone, remove the optional `calibration` field from a copy of the scanner and use [acquisition-basic.json](../examples/files/acquisition-basic.json) with [recon-basic.json](../examples/files/recon-basic.json).
+
+## Scanner
+
+Use `schema` equal to `miphys-scanner-v1`. The only required field besides the schema is `geometry`. The scanner has a regular ring of equally spaced planar detector faces. Face 1 lies along positive X. Subsequent faces advance toward positive Y. The axial direction is positive Z.
+
+| Geometry field | Meaning |
+|---|---|
+| `type` | `ring` |
+| `faceToFaceCm` | Inner diameter in centimeters |
+| `detectorDepthCm` | Crystal depth in centimeters |
+| `ring.blocks` | Integer number of detector faces, at least eight |
+| `axialLengthCm` | Optional physical envelope in centimeters, at least as long as the active stack |
+| `segmentation.mode` | `physical-crystals` |
+| `segmentation.crystalSizeTangentialMm`, `segmentation.crystalSizeAxialMm` | Positive crystal sizes in millimeters |
+| `segmentation.miniBlocksTangential`, `segmentation.crystalsPerMiniTangential` | Product gives crystals per face along the tangent |
+| `segmentation.axialBlockRings`, `segmentation.miniBlocksAxial`, `segmentation.crystalsPerMiniAxial` | Product gives crystals per face along Z |
+| `segmentation.crystalGapMm`, `segmentation.miniBlockGapMm`, `segmentation.axialBlockGapMm` | Optional gaps, each zero by default. A boundary uses the gap of its own level. |
+
+All counts are positive integers. Detector order is face, tangential crystal, axial crystal, with axial index changing fastest. Active axial extent follows the sizes, counts and gaps. Within a mini-block the pitch is crystal size plus crystal gap. At the next mini-block it is crystal size plus mini-block gap. At the next axial block ring it is crystal size plus axial block gap. Check that the chosen active tangential width fits the ring faces. The geometric reader does not establish mechanical feasibility.
+
+The optional scanner field `acceptance` applies hardware limits in addition to the acquisition limits. Choose `pair-angle` with `maxAngleDeg` in [0, 90], `ring-difference` with integer `maxRingDifference` ≥ 0, or `angle-and-ring` with both. The optional `excludedPairs` list uses one-based detector IDs. The face number is padded to at least two digits. This example excludes one pair.
+
+```json
+{
+  "mode": "angle-and-ring",
+  "maxAngleDeg": 45,
+  "maxRingDifference": 1,
+  "excludedPairs": [["01:1:1", "09:2:1"]]
+}
+```
+
+Pair selection is unordered. A reversed exclusion removes the same incident pair. The strictest enabled scanner and acquisition limits apply to nominal crystal centers. Ring differences count axial crystal indices. The angle test uses axial separation divided by transverse distance. Candidates must cross between distinct faces. The geometry operator clips each of the 16 quadrature rays to the image volume and scanner bore. Any positive-length overlap can retain the pair, even when the center line misses. Misses contribute zero, with no renormalization of the remaining ray weights.
+
+### Directional calibration (#12)
+
+Set `calibration` to a filename when using #12. The file holds a complete [directional model](../examples/files/directional.json) or a frozen envelope with `contract`, `payload` (the exact JSON string) and `sha256` (lowercase SHA-256 of the UTF-8 payload). Preserve its bytes when reusing measurements. The software checks geometry, dimensions, entrance convention, coverage, probability mass and offsets. Scientific validity and calibration provenance remain the investigator's responsibility.
+
+- The model has contract `miphys-empirical-detector-response-v109`, mode `directional-v111`, `referenceSurface` equal to `entrance`, and `illuminationOrigin` equal to `entrance-v111`.
+- Provide the matching `geometry`, crystal counts `faces`, `tangential`, `axial`, energy window `windowKeV`, and `resolutionPercent`.
+- In `axes`, use an integer `entryGrid` from 1 to 5, at least two ascending `polarDeg` values starting at zero through at most 75°, and at least three ascending `azimuthDeg` values in [0, 360) with circular gaps ≤ 180°. Coverage must span the rays used.
+- Each `cells` entry contains zero-based `position` and `entry` pairs (tangential, axial), a `polarDeg`, an `azimuthDeg`, an `acceptance` and a `kernel`. Include every position and subcell, using only azimuth 0 for polar 0 and the entire azimuth axis for other polar angles.
+- Each outcome has `offset` (face difference modulo face count, signed tangential difference, signed axial difference) and positive `probability`. Probabilities must sum to the stated acceptance, at most one. A cell permits at most 256 distinct outcomes.
+
+The existing HD detector operator approximates the pair response by multiplying two endpoint means over the 16 directions. For each endpoint it keeps a 9 × 9 neighborhood, extending four crystals each way around the ring and along Z. Mass beyond that neighborhood is dropped without renormalization. Same-face measured outcomes are excluded. These response limits are separate from geometric ray tracing.
+
+## Source
+
+Use `schema` equal to `miphys-source-v1`. Supply the entire emitting volume, including any activity needed for singles estimates. The file reader performs no resampling. Prepare the grid in scanner coordinates before acquisition. The reported total activity covers the entire supplied grid. Geometric projection clips rays to the scanner bore, so keep emitting material inside it. Activity missing from an already cropped source cannot be inferred.
+
+| Field | Format |
+|---|---|
+| `grid` | Three integer counts [X, Y, Z] from 1 to 32,767 each, with fewer than 2³² voxels in total |
+| `fovMm` | Three positive field lengths [X, Y, Z] in millimeters |
+| `centerMm` | Optional [X, Y, Z] grid center in millimeters. Defaults to [0, 0, 0]. |
+| `isotope` | One key from the [physical-count catalog](../runtime/miphys_count_isotopes_v96.json), such as `f18` or `c11` |
+| `referenceTime` | `scan-start` |
+| `units` | `Bq/mm3`. Divide Bq/mL by 1,000. |
+| `activity` | A nested numeric array or a filename ending in `.npy` with array shape [Z, Y, X]. Values must be finite, nonnegative and include at least one positive value. Activity is processed in float64. |
+| `attenuation` | Optional object with `units` equal to `cm^-1` and `values` on the same grid, using the same array conventions. Use nonnegative 511 keV attenuation coefficients. The runtime stages a little-endian float32 map of up to 67,108,864 voxels. The v0.5 file interface uses On-the-fly for #3. |
+
+For axis length L and N voxels, spacing is L/N. The first voxel center is at center − (N−1) × spacing / 2. Scan-start activity in Bq equals the sum of voxel concentrations times the volume of one voxel in mm³. Use a single numeric NumPy array per file. Pickles and archives are rejected.
+
+This Python example creates a source with a 0.5 mm transverse spacing and 1.5 mm axial spacing. It works with the example scanner using On-the-fly projection.
+
+```python
+import json
+from pathlib import Path
+import numpy as np
+
+folder = Path("my-source")
+folder.mkdir(exist_ok=True)
+activity = np.zeros((4, 48, 48), dtype=np.float64)
+activity[1:3, 15:33, 15:33] = 25.0
+np.save(folder / "activity.npy", activity, allow_pickle=False)
+doc = {
+    "schema": "miphys-source-v1",
+    "grid": [48, 48, 4],
+    "fovMm": [24, 24, 6],
+    "isotope": "f18",
+    "units": "Bq/mm3",
+    "referenceTime": "scan-start",
+    "activity": "activity.npy"
+}
+(folder / "source.json").write_text(json.dumps(doc, indent=2), encoding="utf-8")
+```
+
+For #3, add `"attenuation": {"units": "cm^-1", "values": "mu.npy"}` to the source alongside the activity filename, provide that volume, and enable `attenuation` in the acquisition settings. The reconstruction recipe independently selects the matching correction.
+
+## Acquisition
+
+Use `schema` equal to `miphys-acquisition-v1`. The count model integrates isotope decay and positron yield over the acquisition. No normalization to a target measured total is performed.
+
+| Field | Format |
+|---|---|
+| `durationSeconds` | Positive duration up to 31,557,600 seconds |
+| `seed` | Integer between 0 and 4,294,967,295 inclusive |
+| `poisson` | `false` for expected counts, `true` for seeded Poisson draws |
+| `maxObliquityDeg` | Allowed angle relative to the transverse plane in [0, 90] |
+| `maxRingDifference` | Optional nonnegative integer. Omit or set to `null` to add no ring limit. |
+| `empiricalDetector` | Boolean toggle for directional detector calibration (#12) |
+| `attenuation` | Boolean toggle for transmitted coincidences through the supplied map (#3) |
+| `randoms` | `false` or an object specifying a known-source singles estimate (#8) |
+
+For randoms, supply `windowNs` in [0.05, 50]. This is a **half-width**. A value of 2.5 allows absolute time differences up to 2.5 ns, a full window of 5 ns. Quadrature settings are optional integers. `sourceGrid` defaults to 12 (2–32), `detectorTangential` to 3 (2–64), and `detectorAxial` to 5 (2–128). Assess convergence at the chosen settings before using quantitative results.
+
+## Reconstruction
+
+Use `schema` equal to `miphys-reconstruction-v1`. The current HD schedule requires `algorithm` equal to `osem`, `iterations` equal to 3 and `subsets` equal to 8. Output uses the acquisition grid. Supply all three boolean fields in `corrections` even for a geometric reconstruction.
+
+- `empiricalDetector` uses the directional model. Setting this to false on directional measurements requests the geometric comparison.
+- `randoms` uses the stored additive expectation.
+- `attenuation` uses the matching transmission model.
+
+Use the same scanner and the completed acquisition as input to ReQon. The original emission file is only needed during simulation. You can compare several correction choices against the same measurements.

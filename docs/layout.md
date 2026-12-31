@@ -1,0 +1,25 @@
+# HD placement and memory
+
+The file interface takes `--nodes`, `--ranks-per-node` and `--memory-gib`. These values describe the allocation available to MIPHYS. They do not reserve scheduler resources. Use contiguous, node-major MPI rank placement, with one CPU per rank and the requested number of ranks on each node. The planner models user-space memory. Always compare its estimates with measurements from the target system, particularly for a new scanner or MPI library.
+
+## Preflight
+
+Add `--check` to the acquisition or ReQon command. The coordinator calculates a common partition for the ordered stages. The memory limit is 96% of the specified GiB per node. Every stage must fit. For a planning error, increase the memory allocation or reduce the ranks per node. Changing node count may also help. Review the estimate again after changing resources.
+
+An execution record uses byte counts in `memory.budgetBytes`, `memory.peakBytes` and `memory.stagePeakBytes`. Stage peaks are in execution order. Stages run sequentially, so the largest peak determines the budget. These fields record what the planner predicted. They are estimates, even after the measurement inventory becomes exact.
+
+## On-the-fly
+
+A new acquisition estimates pair inventory without tracing the scanner. For D detectors the preview uses D(D−1)/2 pairs below 5,000 detectors and floor(D²/6) otherwise. Its first-endpoint distribution approximates the triangular domain of ordered pairs. Acceptance, field of view and crystal geometry determine the actual count. The preview can overestimate or underestimate it.
+
+The planner reserves 384 MiB per rank for the base runtime, 192 MiB for ray workspaces and 1,400 bytes per owned pair for retained endpoints and supporting arrays. It adds image, calibration, detector routing, rank-zero aggregation and background costs. Detector routing uses the eight angular subsets and the directional stencil when present. Acquisition and reconstruction have separate tile budgets. The #12 table allowance for new On-the-fly acquisitions is 32 MiB per rank. The coordinator checks the final table footprint.
+
+The first MPI pass collects row counts and checksums. The pair guard is the preview count plus one pair for each 2,048 bytes of remaining per-node budget multiplied by the node count. The actual inventory must fit this guard and supply at least one row per rank. Before projection, the engine checks all stage costs against the resolved detector spans. If the inventory exceeds either bound, the job stops. It cannot reduce the requested physics or switch strategies to fit.
+
+Each rank owns a contiguous interval with boundaries at floor(total pairs × rank / ranks). Its groups contain up to 32,768 rows. Pair vectors are regenerated into memory. The saved inventory supports fresh partitions for independent reconstruction. A fresh ReQon plan uses the resolved counts and compact table sizes, without repeating acquisition.
+
+## Stored V2
+
+The planner consumes the manifest's row, detector and entry ranges. Optional entry prefixes tighten partial-range bounds. UltraFast retains one span per rank. Streaming (`conventional`) chooses contiguous groups that fit the remaining memory and accounts for retained endpoints and group metadata. The plan prefers whole chunks so the loader can verify their checksums as it reads. If there are too few nonempty chunks, or a whole-chunk assignment would exceed twice the nominal rounded-up rank length, it uses equal row partitions. Partial chunks require bounded extra verification. Some coarse saved matrices may require a different placement.
+
+All inline stages share the same assignment. For UltraFast the runtime checks every resident rank's actual interval against the reviewed first stage and checks that the intervals cover the inventory exactly once. Floating-point reductions can change slightly when ownership or MPI placement changes. Save execution records when comparing numerical results.

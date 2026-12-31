@@ -1,0 +1,347 @@
+"""Readers for independent HD scanner, source, acquisition and OSEM documents.
+
+All filenames inside a document are relative to the document. Runtime objects
+are derived from values and calibration bytes, never from a preset name.
+"""
+import hashlib
+import json
+import math
+import sys
+from pathlib import Path
+
+from . import _local_modules
+
+_local_modules()
+
+import numpy as np
+
+
+def _unique(pairs):
+    result = {}
+    for key, value in pairs:
+        if key in result:
+            raise ValueError(f'Duplicate JSON key {key!r}')
+        result[key] = value
+    return result
+
+
+def _float(text):
+    n = float(text)
+    if not math.isfinite(n):
+        raise ValueError('JSON numbers must be finite')
+    return n
+
+
+def _parse(text):
+    obj = json.loads(text, object_pairs_hook=_unique, parse_float=_float, parse_constant=_float)
+    if not isinstance(obj, dict):
+        raise ValueError('Expected a JSON object')
+    return obj
+
+
+def _keys(obj, label, required, optional=()):
+    if not isinstance(obj, dict):
+        raise ValueError(f'{label} must be an object')
+    missing = set(required) - obj.keys()
+    unexpected = obj.keys() - set(required) - set(optional)
+    if missing:
+        raise ValueError(f'{label} missing {sorted(missing)}')
+    if unexpected:
+        raise ValueError(f'{label} has unsupported fields {sorted(unexpected)}')
+
+
+def _read(path, kind, required, optional=()):
+    obj = _parse(Path(path).read_text(encoding='utf-8-sig'))
+    schema = f'miphys-{kind}-v1'
+    if obj.pop('schema', None) != schema:
+        raise ValueError(f'{path} requires schema {schema}')
+    _keys(obj, kind, required, optional)
+    return obj
+
+
+def _number(value):
+    return type(value) in (int, float) and -sys.float_info.max <= value <= sys.float_info.max
+
+
+def _booleans(obj, fields):
+    for field in fields:
+        if type(obj[field]) is not bool:
+            raise ValueError(f'Expected true or false for {field}')
+
+
+def _vector(value, length, label):
+    if not isinstance(value, list) or len(value) != length or not all(map(_number, value)):
+        raise ValueError(f'{label} requires {length} finite numbers')
+    return value
+
+
+def _acceptance(rule):
+    _keys(rule, 'acceptance', ['mode'], ['excludedPairs', 'maxAngleDeg', 'maxRingDifference'])
+    mode = rule['mode']
+    if mode not in ('pair-angle', 'ring-difference', 'angle-and-ring'):
+        raise ValueError('Unsupported pair acceptance mode')
+    if mode != 'ring-difference':
+        angle = rule.get('maxAngleDeg')
+        if not _number(angle) or not 0 <= angle <= 90:
+            raise ValueError('Expected maxAngleDeg in [0, 90]')
+    elif 'maxAngleDeg' in rule:
+        raise ValueError('Use angle-and-ring to include an angle limit')
+    if mode != 'pair-angle':
+        limit = rule.get('maxRingDifference')
+        if type(limit) is not int or limit < 0:
+            raise ValueError('Expected a nonnegative integer maxRingDifference')
+    elif 'maxRingDifference' in rule:
+        raise ValueError('Use angle-and-ring to include a ring limit')
+    excluded = rule.get('excludedPairs', [])
+    if not isinstance(excluded, list) or any(
+            not isinstance(p, list) or len(p) != 2 or p[0] == p[1] or
+            not all(isinstance(x, str) for x in p) for p in excluded):
+        raise ValueError('Expected a list of excluded detector ID pairs')
+
+
+def _calibration(path, geometry, dimensions):
+    from miphys_directional_detector_v111 import Table
+    from miphys_empirical_detector_v109 import CONTRACT
+    from miphys_siddon_part1 import scanner as parse_geometry
+
+    raw = path.read_bytes().decode('utf-8-sig')
+    data = _parse(raw)
+    if 'payload' in data:
+        _keys(data, 'calibration envelope', ['payload', 'contract', 'sha256'])
+        if data['contract'] != CONTRACT or not isinstance(data['payload'], str):
+            raise ValueError('Invalid detector calibration envelope')
+        raw = data['payload']
+        if hashlib.sha256(raw.encode()).hexdigest() != data['sha256']:
+            raise ValueError('Detector calibration checksum mismatch')
+        data = _parse(raw)
+    if (data.get('contract') != CONTRACT or data.get('mode') != 'directional-v111'
+            or data.get('referenceSurface') != 'entrance'
+            or data.get('illuminationOrigin') != 'entrance-v111'):
+        raise ValueError('Calibration requires a directional-v111 entrance response')
+    if any(type(data.get(k)) is not int or data[k] != v for k, v in dimensions.items()):
+        raise ValueError('Calibration dimensions differ from the supplied scanner')
+    try:
+        g = data['geometry']
+        seg = g['segmentation']
+        if (g['type'] != 'ring' or g['ring']['blocks'] != dimensions['faces']
+                or any(type(seg[k]) is not int or seg[k] < 1
+                       for k in ('miniBlocksTangential', 'miniBlocksAxial', 'axialBlockRings',
+                                 'crystalsPerMiniTangential', 'crystalsPerMiniAxial'))
+                or seg['miniBlocksTangential'] * seg['crystalsPerMiniTangential'] != dimensions['tangential']
+                or seg['axialBlockRings'] * seg['miniBlocksAxial'] * seg['crystalsPerMiniAxial'] != dimensions['axial']):
+            raise ValueError('Calibration geometry and dimensions disagree')
+        calibrated = parse_geometry({'scanner': {'geometry': g}})
+        for key in ('ids', 'centers', 'blocks', 'crystalSizeMm', 'boreNormals'):
+            if not np.array_equal(geometry[key], calibrated[key]):
+                raise ValueError(f'Calibration geometry mismatch for {key}')
+        window = _vector(data['windowKeV'], 2, 'windowKeV')
+        if not 0 <= window[0] < window[1]:
+            raise ValueError('Invalid calibration energy window')
+        if not _number(data['resolutionPercent']) or data['resolutionPercent'] < 0:
+            raise ValueError('Invalid calibration energy resolution')
+        axes = data['axes']
+        for field in ('windowKeV', 'resolutionPercent', 'readout'):
+            if field in axes and axes[field] != data.get(field):
+                raise ValueError(f'Calibration {field} differs from axes')
+        if type(axes['entryGrid']) is not int:
+            raise ValueError('Calibration entryGrid must be an integer')
+        for axis in ('polarDeg', 'azimuthDeg'):
+            _vector(axes[axis], len(axes[axis]), axis)
+        for cell in data['cells']:
+            if (any(type(x) is not int for x in (*cell['position'], *cell['entry']))
+                    or not all(_number(cell[k]) for k in ('acceptance', 'polarDeg', 'azimuthDeg'))
+                    or not all(_number(e['probability']) for e in cell['kernel'])):
+                raise ValueError('Invalid directional cell')
+        # Same coverage, per-cell probability and endpoint checks as FastTable.
+        Table(data, geometry)
+    except (KeyError, TypeError, AttributeError, IndexError, OverflowError) as e:
+        raise ValueError(f'Malformed detector calibration in {path}: {e}') from e
+    dimensions['entryGrid'] = axes['entryGrid']
+    return dict(contract=CONTRACT, payload=raw, sha256=hashlib.sha256(raw.encode()).hexdigest())
+
+
+def scanner(path):
+    """Load ring geometry, optional acceptance limits and optional #12 calibration."""
+    from miphys_siddon_part1 import scanner as parse_geometry
+
+    doc = _read(path, 'scanner', ['geometry'], ['calibration', 'acceptance'])
+    g = doc['geometry']
+    _keys(g, 'geometry', ['type', 'ring', 'segmentation', 'faceToFaceCm', 'detectorDepthCm'],
+          ['axialLengthCm'])
+    if g['type'] != 'ring':
+        raise ValueError('File input requires a physical-crystal ring')
+    _keys(g['ring'], 'ring', ['blocks'])
+    seg = g['segmentation']
+    counts = ('miniBlocksTangential', 'miniBlocksAxial', 'axialBlockRings',
+              'crystalsPerMiniTangential', 'crystalsPerMiniAxial')
+    sizes = ('crystalSizeTangentialMm', 'crystalSizeAxialMm')
+    gaps = ('crystalGapMm', 'miniBlockGapMm', 'axialBlockGapMm')
+    _keys(seg, 'segmentation', ['mode', *counts, *sizes], gaps)
+    if seg['mode'] != 'physical-crystals':
+        raise ValueError('Expected physical-crystals segmentation')
+    n = g['ring']['blocks']
+    if type(n) is not int or n < 8 or any(type(seg[k]) is not int or seg[k] < 1 for k in counts):
+        raise ValueError('Expected at least 8 faces and positive integer crystal counts')
+    if not all(_number(g[k]) and g[k] > 0 for k in ('faceToFaceCm', 'detectorDepthCm', 'axialLengthCm')
+               if k in g) or not all(_number(seg[k]) for k in sizes + gaps if k in seg):
+        raise ValueError('Expected finite numeric detector dimensions')
+    dimensions = dict(faces=n,
+                      tangential=seg['miniBlocksTangential'] * seg['crystalsPerMiniTangential'],
+                      axial=seg['axialBlockRings'] * seg['miniBlocksAxial'] * seg['crystalsPerMiniAxial'])
+    if math.prod(dimensions.values()) >= 2**32:
+        raise ValueError('Detector identifiers exceed the uint32 range')
+    scene = dict(scanner=dict(geometry=g))
+    if 'acceptance' in doc:
+        _acceptance(doc['acceptance'])
+        scene['acquisition'] = dict(coincidence=dict(acceptance=doc['acceptance']))
+    parsed = parse_geometry(scene)
+    if 'axialLengthCm' in g and 10 * g['axialLengthCm'] + 1e-9 < parsed['axialExtentMm']:
+        raise ValueError('Axial detector length is shorter than the segmented crystal stack')
+    model = None
+    if 'calibration' in doc:
+        if not isinstance(doc['calibration'], str) or not doc['calibration'].strip():
+            raise ValueError('calibration must be a JSON filename')
+        model = _calibration(Path(path).parent / doc['calibration'], parsed, dimensions)
+    identity = dict(scene=scene, calibration=model['sha256'] if model else None)
+    raw = json.dumps(identity, sort_keys=True, separators=(',', ':'), allow_nan=False)
+    return dict(scene=scene, dimensions=dimensions, model=model,
+                sha256=hashlib.sha256(raw.encode()).hexdigest())
+
+
+def _volume(value, path, grid, label):
+    if isinstance(value, str) and value.lower().endswith('.npy'):
+        with (Path(path).parent / value).open('rb') as stream:
+            if stream.read(6) != b'\x93NUMPY':
+                raise ValueError(f'{label} is not a NumPy .npy array')
+            stream.seek(0)
+            a = np.load(stream, allow_pickle=False)
+            if stream.read(1):
+                raise ValueError(f'{label} has trailing data')
+    elif isinstance(value, list):
+        if any(not isinstance(plane, list) or any(
+                not isinstance(row, list) or not all(map(_number, row)) for row in plane
+                ) for plane in value):
+            raise ValueError(f'Expected a numeric ZYX array for {label}')
+        a = np.asarray(value)
+    else:
+        raise ValueError(f'{label} must be a .npy filename or ZYX array')
+    if a.dtype.kind not in 'iuf' or a.shape != tuple(reversed(grid)):
+        raise ValueError(f'{label} must be a real array with ZYX shape {grid[::-1]}')
+    dtype = np.dtype('<f8' if label == 'activity' else '<f4')
+    if not np.isfinite(a).all() or a.min() < 0 or a.max() > np.finfo(dtype).max:
+        raise ValueError(f'{label} values must be finite, nonnegative and fit {dtype.name}')
+    return np.ascontiguousarray(a, dtype=dtype)
+
+
+def source(path):
+    """Read a centered or translated native activity grid at the start of the scan."""
+    from miphys_count_statistics_v96 import CATALOG
+
+    doc = _read(path, 'source', ['grid', 'fovMm', 'isotope', 'units', 'referenceTime', 'activity'],
+                ['centerMm', 'attenuation'])
+    if doc['referenceTime'] != 'scan-start' or doc['units'] != 'Bq/mm3':
+        raise ValueError('Expected scan-start activity concentration in Bq/mm3')
+    grid = _vector(doc['grid'], 3, 'grid')
+    if any(type(n) is not int or not 1 <= n <= 32767 for n in grid) or math.prod(grid) >= 2**32:
+        raise ValueError('Expected grid dimensions from 1 to 32767 with fewer than 2^32 voxels')
+    fov = _vector(doc['fovMm'], 3, 'fovMm')
+    center = _vector(doc.get('centerMm', [0, 0, 0]), 3, 'centerMm')
+    if any(d / n <= 0 or c - d/2 >= c + d/2 or abs(c) + d/2 > float(np.finfo('f4').max)
+           for d, n, c in zip(fov, grid, center)):
+        raise ValueError('Expected positive FOV dimensions and finite NIfTI coordinates')
+    iso = doc['isotope']
+    if not isinstance(iso, str) or iso not in _parse(CATALOG.read_bytes())['isotopes']:
+        raise ValueError('Unknown count isotope')
+    activity = _volume(doc['activity'], path, grid, 'activity')
+    if not activity.any():
+        raise ValueError('The source must include nonzero activity')
+    mu = None
+    if 'attenuation' in doc:
+        spec = doc['attenuation']
+        _keys(spec, 'attenuation', ['units', 'values'])
+        if spec['units'] != 'cm^-1' or math.prod(grid) > 67108864:
+            raise ValueError('Expected a cm^-1 attenuation map of at most 67108864 voxels')
+        mu = _volume(spec['values'], path, grid, 'attenuation')
+    return dict(grid=grid, fovMm=fov, nativeSliceMm=fov[2]/grid[2], centerMm=center,
+                activity=activity, attenuation=mu, isotope=iso)
+
+
+def freeze_attenuation(source, folder):
+    """Stage a single native-grid #3 map with an explicit voxel-center affine."""
+    from miphys_voxel_attenuation_v68 import metadata
+
+    path = Path(folder).resolve() / 'attenuation.f32'
+    mu = source['attenuation']
+    if mu is None:
+        raise ValueError('Missing source attenuation map')
+    step = np.asarray(source['fovMm']) / source['grid']
+    first = np.asarray(source['centerMm']) - (np.asarray(source['grid']) - 1)*step/2
+    affine = np.column_stack((np.diag(step), first))
+    frozen = dict(contract='miphys-voxel-mu-v68', units='cm^-1', dtype='float32-le',
+                  path=str(path), dims=source['grid'], affineMm=affine.ravel().tolist(),
+                  sha256=hashlib.sha256(mu).hexdigest())
+    metadata(frozen)
+    with path.open('xb') as stream:
+        stream.write(memoryview(mu).cast('B'))
+    return frozen
+
+
+def acquisition(path):
+    """Validate physical-count settings, optional randoms model and pair limits."""
+    doc = _read(path, 'acquisition', ['durationSeconds', 'seed', 'poisson', 'empiricalDetector',
+                'randoms', 'attenuation', 'maxObliquityDeg'], ['maxRingDifference'])
+    _booleans(doc, ('poisson', 'empiricalDetector', 'attenuation'))
+    if not _number(doc['durationSeconds']) or not 0 < doc['durationSeconds'] <= 31557600:
+        raise ValueError('Expected 0 < durationSeconds <= 31557600')
+    if type(doc['seed']) is not int or not 0 <= doc['seed'] < 2**32:
+        raise ValueError('Expected a uint32 count seed')
+    angle = doc['maxObliquityDeg']
+    if not _number(angle) or not 0 <= angle <= 90:
+        raise ValueError('maxObliquityDeg must be between 0 and 90')
+    limit = doc.setdefault('maxRingDifference', None)
+    if limit is not None and (type(limit) is not int or limit < 0):
+        raise ValueError('Expected a nonnegative integer maxRingDifference or null')
+    randoms = doc['randoms']
+    if randoms is False:
+        doc['randoms'] = None
+    else:
+        from miphys_randoms_v104 import freeze
+        _keys(randoms, 'randoms', ['windowNs'], ['sourceGrid', 'detectorTangential', 'detectorAxial'])
+        doc['randoms'] = freeze({k: v for k, v in randoms.items() if k != 'windowNs'},
+                                randoms['windowNs'])
+    return doc
+
+
+def counts(source, acquisition):
+    """Build the existing runtime's immutable exposure and activity record."""
+    from miphys_count_statistics_v96 import CATALOG, CONTRACT, digest, validate
+
+    isotope = source['isotope']
+    nuclear = _parse(CATALOG.read_bytes())['isotopes'][isotope]
+    decay = math.log(2) / nuclear['halfLifeSeconds']
+    seconds = acquisition['durationSeconds']
+    exposure = -math.expm1(-decay * seconds) * nuclear['positronYield'] / decay
+    volume = math.prod(map(float, source['fovMm'])) / math.prod(source['grid'])
+    activity = float(source['activity'].sum(dtype=np.float64)) * volume
+    if not 0 < activity < math.inf:
+        raise ValueError('Total scan-start activity must be finite and positive')
+    model = dict(contract=CONTRACT, isotope=isotope, catalogSha256=digest(CATALOG),
+                 nuclearData=nuclear, exposureSeconds=exposure,
+                 settings={key: acquisition[key] for key in ('durationSeconds', 'seed', 'poisson')},
+                 source=dict(contract='miphys-count-source-v96', inputUnits='Bq/mm3',
+                             referenceTime='scan-start', fullSourceActivityBq=activity,
+                             rasterActivityBq=activity))
+    validate(model)
+    return model
+
+
+def reconstruction(path):
+    """Read a single OSEM recipe without modifying the acquisition configuration."""
+    doc = _read(path, 'reconstruction', ['algorithm', 'iterations', 'subsets', 'corrections'])
+    if (doc.pop('algorithm') != 'osem' or type(doc['iterations']) is not int
+            or type(doc['subsets']) is not int or (doc['iterations'], doc['subsets']) != (3, 8)):
+        raise ValueError('HD currently supports osem with 3 iterations and 8 subsets')
+    flags = ('empiricalDetector', 'randoms', 'attenuation')
+    _keys(doc['corrections'], 'corrections', flags)
+    _booleans(doc['corrections'], flags)
+    return doc

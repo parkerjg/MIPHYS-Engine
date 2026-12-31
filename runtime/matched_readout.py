@@ -97,6 +97,10 @@ def block_name(a, b):
 
 def read_manifest(folder, st, plan):
     manifest = json.loads((folder/'blocks.json').read_text())
+    if 'arrayIndexSha256' in manifest:
+        from miphys_array_store_v150 import INDEX
+        if digest(folder / INDEX) != manifest['arrayIndexSha256']:
+            raise ValueError('Measurement array index changed')
     expected = identity(st, plan)
     model = expected.get('countStatisticsModel')
     if manifest.get('contract') != expected['contract'] or manifest.get('identity') != expected:
@@ -149,7 +153,11 @@ def observations(folder, manifest, timing=None):
             raise ValueError('Invalid matched detector block identity')
         path = folder/item['file']
         # Verify the on-disk values before converting counts to rates.
-        y = np.load(path, allow_pickle=False)
+        if 'arrayIndexSha256' in manifest:
+            from miphys_array_store_v150 import load
+            y = load(path, allow_pickle=False)
+        else:
+            y = np.load(path, allow_pickle=False)
         if (y.dtype != dtype or y.shape != (pos,pos) or not y.flags.c_contiguous
                 or hashlib.sha256(memoryview(y).cast('B')).hexdigest() != item['dataSha256']):
             raise ValueError(f'Invalid matched detector block: {path}')

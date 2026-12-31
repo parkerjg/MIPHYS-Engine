@@ -1,0 +1,10 @@
+{
+  "schema": "miphys-acquisition-v1",
+  "durationSeconds": 60,
+  "seed": 781,
+  "poisson": false,
+  "maxObliquityDeg": 90,
+  "empiricalDetector": false,
+  "randoms": false,
+  "attenuation": false
+}

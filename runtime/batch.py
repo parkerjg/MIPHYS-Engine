@@ -25,7 +25,7 @@ def barrier(w):
         raise RuntimeError('MPI stage barrier failed')
 
 
-def report(w,session,job,folder,history):
+def report(w,session,job,folder,history,assignments=None):
     barrier(w)
     local=session.finish()
     if w.rank:
@@ -34,11 +34,20 @@ def report(w,session,job,folder,history):
     rows=[local]+[json.loads(w.hear(i).tobytes()) for i in range(1,w.size)]
     hosts=Counter()
     identities=[]
+    if assignments is not None:
+        from execution import assignment_end
+        require(len(assignments)==w.size,'Unexpected rank count in resident plan')
+    end=0
     for i,r in enumerate(rows):
-        require((r['rank'],r['lo'],r['hi'])==(i,job['pairs']*i//w.size,job['pairs']*(i+1)//w.size),
-                'Invalid rank coverage')
+        # A resident V2 plan may place whole saved chunks on their owner.
+        # Validate each interval against the first stage, including old equal cuts.
+        begin=end
+        end=(job['pairs']*(i+1)//w.size if assignments is None else
+             assignment_end(assignments[i],begin,job['pairs']))
+        require((r['rank'],r['lo'],r['hi'])==(i,begin,end),'Invalid rank coverage')
         identities.append((r['host'],r['pid']))
         hosts[r['host']]+=r['peakRankGiB']
+    require(end==job['pairs'],'Incomplete resident plan')
     require(len(set(identities))==w.size,'Duplicate MPI process')
     require(len(hosts)==job['nodes'] and set(Counter(h for h,p in identities).values())=={job['rpn']},
             'Unexpected MPI placement')

@@ -1,6 +1,31 @@
 # HD numerical qualification
 
-## Version 0.3
+## Version 0.5 file-based HD
+
+Run from a fresh Linux build with two available local MPI slots. Run one test suite at a time.
+
+```bash
+python -m unittest discover -s tests -v
+python tests/qualify_files.py
+python tests/qualify.py
+python tests/qualify.py --expected
+```
+
+The file-based suite compares a synthetic 96-crystal ring using #8 and #12, with attenuation disabled. The two recipes differ only in #12 correction. It exercises the Python API, the public CLIs and MPI. Each execution creates a new plan. The saved V2 geometry is built after completion of the On-the-fly job.
+
+| Comparison on this fixture | Maximum absolute difference |
+| --- | ---: |
+| On-the-fly vs each stored strategy, 120 expected count blocks | 7.82 × 10⁻¹⁴ |
+| On-the-fly vs each stored strategy, eight sensitivities, worst recipe | 1.81 × 10⁻¹⁶ |
+| On-the-fly vs each stored strategy, all 24 updates, #12 OFF | 1.14 × 10⁻¹³ |
+| On-the-fly vs each stored strategy, all 24 updates, #12 ON | 1.56 × 10⁻¹³ |
+| Independent ReQon vs inline, eight sensitivities and 24 updates per recipe | 0 |
+
+The test removes the source, acquisition settings, acquisition stages and previous reconstruction directories from the dataset before running ReQon. It also checks a saved streaming acquisition with a fresh UltraFast reconstruction. The replay tests require exact numerical equality. Cross-strategy comparisons use relative tolerance 2 × 10⁻¹¹ and absolute tolerance 2 × 10⁻¹². The suite requires rejection of an incompatible scanner, insufficient memory and a damaged packed block.
+
+The second scanner has 18 faces, C-11, a different grid, a separate NumPy emission file and a voxel attenuation map. It acquires sampled counts on two ranks, removes the source inputs and reconstructs with one rank. This checks operation with changed inputs. It does not establish scanner calibration or large-scale performance. These results were obtained on one Linux host with MPICH. Full-size multi-node performance, MPI placement and memory requirements still need validation at the target site.
+
+## Historical version 0.3
 
 Use a fresh build. The end-to-end comparisons require two local MPI slots.
 
