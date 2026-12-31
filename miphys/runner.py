@@ -12,7 +12,7 @@ from . import _local_modules
 
 _local_modules()
 
-from build import RUNTIME, check_build, verify
+from build import RUNTIME, RECEIPT, check_build, driver_hashes, verify
 from plan import atomic, digest
 from . import inputs, layout, stored
 
@@ -39,7 +39,7 @@ def _native_config(src, settings):
 def _new(args, acq, device):
     from ram_scanner import supply_activity
     spec = inputs.acquisition(args.settings)
-    src = inputs.source(args.source)
+    src = inputs.source(args.source, scene_path=args.scene)
     cfg = _native_config(src, spec)
     model = device['model'] if spec['empiricalDetector'] else None
     if spec['empiricalDetector'] and not model:
@@ -66,12 +66,15 @@ def _new(args, acq, device):
     physics = dict(countStatistics=True, empiricalDetector=bool(model),
                    randoms=bool(spec['randoms']), attenuation=spec['attenuation'])
     q = dict(kind='acquisition', fileContract=DATASET, scannerSha256=device['sha256'],
+             sourceSha256=src['sourceSha256'],
              nativeGrid=cfg, pipelineRunId=uuid.uuid4().hex, cache=scanner['geometry'],
              mergedProjectorV286=descriptor, experiment=scene, acquisitionPhysics=physics,
              countStatisticsModel=inputs.counts(src, spec), response='geometric-density-v1',
              nativeActivitySha256=supply_activity(src['activity']),
              inlineAb6Version='experiment-ab6-inline-v2', compactPipelineVersion=301,
              nodes=args.nodes, workers=args.ranks_per_node, memoryGbPerNode=args.memory_gib)
+    if 'sceneSha256' in src:
+        q['sceneSha256'] = src['sceneSha256']
     if ram:
         q['ramPlan'] = ram
     if spec['randoms']:
@@ -223,13 +226,15 @@ def prepare(args, scanning, plan, release):
         if physics['randoms'] and not (scanning and q.get('ramPlan')):
             bind(folder)
     config, _, _ = plan(folders, scanning, None if scanning else acq / 'readout', release)
-    base = RUNTIME.parent
-    drivers = [base / name for name in ('acquisition.py', 'reqon.py', 'cli.py', 'build.py')]
-    drivers.extend(sorted((base / 'miphys').glob('*.py')))
+    drivers = driver_hashes()
+    receipt = read(RECEIPT)
+    if receipt.get('drivers') == drivers and receipt.get('runtime') == release:
+        config['engineCommit'] = receipt.get('engineCommit')
     atomic(folders[0] / 'file-inputs.json', dict(
         contract=DATASET, scannerSha256=q['scannerSha256'],
+        **{key: q[key] for key in ('sceneSha256', 'sourceSha256') if key in q},
         nativeActivitySha256=q['nativeActivitySha256'], runtimeSha256=release,
-        drivers={str(p.relative_to(base)): digest(p) for p in drivers},
+        engineCommit=config.get('engineCommit'), drivers=drivers,
         grid=q['nativeGrid'], memory=ex['memory'], mode=ex['mode'],
         acquisition=bool(scanning), reconstructions=recipes[int(scanning):]))
     config['dataset'] = str(acq)

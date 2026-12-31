@@ -1,4 +1,4 @@
-"""Readers for independent HD scanner, source, acquisition and OSEM documents.
+"""Readers for independent HD scanner, scene, source, acquisition and OSEM documents.
 
 All filenames inside a document are relative to the document. Runtime objects
 are derived from values and calibration bytes, never from a preset name.
@@ -50,12 +50,15 @@ def _keys(obj, label, required, optional=()):
         raise ValueError(f'{label} has unsupported fields {sorted(unexpected)}')
 
 
-def _read(path, kind, required, optional=()):
-    obj = _parse(Path(path).read_text(encoding='utf-8-sig'))
+def _read(path, kind, required, optional=(), *, digest_key=None):
+    raw = Path(path).read_bytes()
+    obj = _parse(raw.decode('utf-8-sig'))
     schema = f'miphys-{kind}-v1'
     if obj.pop('schema', None) != schema:
         raise ValueError(f'{path} requires schema {schema}')
     _keys(obj, kind, required, optional)
+    if digest_key:
+        obj[digest_key] = hashlib.sha256(raw).hexdigest()
     return obj
 
 
@@ -208,16 +211,40 @@ def scanner(path):
                 sha256=hashlib.sha256(raw.encode()).hexdigest())
 
 
-def _volume(value, path, grid, label):
+class _HashedStream:
+    """Hash the complete NPY file while NumPy reads it, including header bytes."""
+    def __init__(self, stream):
+        self.stream = stream
+        self.sha = hashlib.sha256()
+
+    def read(self, n):
+        buf = self.stream.read(n)
+        self.sha.update(buf)
+        return buf
+
+
+def _checksum(doc, key):
+    if key not in doc:
+        return None
+    value = doc[key]
+    if (not isinstance(value, str) or len(value) != 64 or
+            any(c not in '0123456789abcdef' for c in value)):
+        raise ValueError(f'{key} must be a lowercase SHA-256 hex digest')
+    return value
+
+
+def _volume(value, path, grid, label, checksum=None):
     if isinstance(value, str) and value.lower().endswith('.npy'):
         with (Path(path).parent / value).open('rb') as stream:
-            if stream.read(6) != b'\x93NUMPY':
-                raise ValueError(f'{label} is not a NumPy .npy array')
-            stream.seek(0)
-            a = np.load(stream, allow_pickle=False)
+            reader = _HashedStream(stream) if checksum else stream
+            a = np.lib.format.read_array(reader, allow_pickle=False)
+            if checksum and reader.sha.hexdigest() != checksum:
+                raise ValueError(f'{label} file checksum mismatch')
             if stream.read(1):
                 raise ValueError(f'{label} has trailing data')
     elif isinstance(value, list):
+        if checksum:
+            raise ValueError(f'{label} file checksum requires an external .npy array')
         if any(not isinstance(plane, list) or any(
                 not isinstance(row, list) or not all(map(_number, row)) for row in plane
                 ) for plane in value):
@@ -233,14 +260,7 @@ def _volume(value, path, grid, label):
     return np.ascontiguousarray(a, dtype=dtype)
 
 
-def source(path):
-    """Read a centered or translated native activity grid at the start of the scan."""
-    from miphys_count_statistics_v96 import CATALOG
-
-    doc = _read(path, 'source', ['grid', 'fovMm', 'isotope', 'units', 'referenceTime', 'activity'],
-                ['centerMm', 'attenuation'])
-    if doc['referenceTime'] != 'scan-start' or doc['units'] != 'Bq/mm3':
-        raise ValueError('Expected scan-start activity concentration in Bq/mm3')
+def _placement(doc):
     grid = _vector(doc['grid'], 3, 'grid')
     if any(type(n) is not int or not 1 <= n <= 32767 for n in grid) or math.prod(grid) >= 2**32:
         raise ValueError('Expected grid dimensions from 1 to 32767 with fewer than 2^32 voxels')
@@ -249,21 +269,75 @@ def source(path):
     if any(d / n <= 0 or c - d/2 >= c + d/2 or abs(c) + d/2 > float(np.finfo('f4').max)
            for d, n, c in zip(fov, grid, center)):
         raise ValueError('Expected positive FOV dimensions and finite NIfTI coordinates')
+    return dict(grid=grid, fovMm=fov, nativeSliceMm=fov[2]/grid[2], centerMm=center)
+
+
+def _attenuation(spec, path, grid):
+    _keys(spec, 'attenuation', ['units', 'values'], ['sha256'])
+    if spec['units'] != 'cm^-1' or math.prod(grid) > 67108864:
+        raise ValueError('Expected a cm^-1 attenuation map of at most 67108864 voxels')
+    return _volume(spec['values'], path, grid, 'attenuation', _checksum(spec, 'sha256'))
+
+
+def scene(path):
+    """Read a resolved HD scene in scanner coordinates, with optional 511 keV attenuation."""
+    doc = _read(path, 'scene', ['grid', 'fovMm', 'centerMm', 'attenuation'],
+                ['provenance'], digest_key='sceneSha256')
+    # Placement is already resolved in the grid. Never apply a provenance
+    # transform a second time or use it to recreate source/material objects.
+    if 'provenance' in doc and not isinstance(doc['provenance'], dict):
+        raise ValueError('Expected a scene provenance object')
+    placement = _placement(doc)
+    spec = doc['attenuation']
+    mu = _attenuation(spec, path, placement['grid']) if spec is not None else None
+    return dict(**placement, attenuation=mu, sceneSha256=doc['sceneSha256'])
+
+
+def source(path, *, scene_path=None):
+    """Read scan-start activity and require exact alignment to an optional scene."""
+    from miphys_count_statistics_v96 import CATALOG
+
+    doc = _read(path, 'source', ['grid', 'fovMm', 'isotope', 'units', 'referenceTime', 'activity'],
+                ['centerMm', 'attenuation', 'activitySha256', 'normalization',
+                 'fullSourceActivityBq', 'rasterActivityBq'], digest_key='sourceSha256')
+    if doc['referenceTime'] != 'scan-start' or doc['units'] != 'Bq/mm3':
+        raise ValueError('Expected scan-start activity concentration in Bq/mm3')
+    placement = _placement(doc)
+    out = dict(**placement, attenuation=None, sourceSha256=doc['sourceSha256'])
+    if scene_path is not None:
+        if 'attenuation' in doc:
+            raise ValueError('When using a scene, specify attenuation only in the scene')
+        resolved = scene(scene_path)
+        for key in ('grid', 'fovMm', 'centerMm'):
+            if resolved[key] != placement[key]:
+                raise ValueError(f'Scene and source disagree on {key}')
+        out.update(resolved)
+    elif 'attenuation' in doc:
+        out['attenuation'] = _attenuation(doc['attenuation'], path, placement['grid'])
     iso = doc['isotope']
     if not isinstance(iso, str) or iso not in _parse(CATALOG.read_bytes())['isotopes']:
         raise ValueError('Unknown count isotope')
-    activity = _volume(doc['activity'], path, grid, 'activity')
+    activity = _volume(doc['activity'], path, placement['grid'], 'activity',
+                       _checksum(doc, 'activitySha256'))
     if not activity.any():
         raise ValueError('The source must include nonzero activity')
-    mu = None
-    if 'attenuation' in doc:
-        spec = doc['attenuation']
-        _keys(spec, 'attenuation', ['units', 'values'])
-        if spec['units'] != 'cm^-1' or math.prod(grid) > 67108864:
-            raise ValueError('Expected a cm^-1 attenuation map of at most 67108864 voxels')
-        mu = _volume(spec['values'], path, grid, 'attenuation')
-    return dict(grid=grid, fovMm=fov, nativeSliceMm=fov[2]/grid[2], centerMm=center,
-                activity=activity, attenuation=mu, isotope=iso)
+    # Exported concentration has already been normalized. Retain the original
+    # full and rasterized totals for calibration checks, without rescaling.
+    if 'normalization' in doc:
+        if doc['normalization'] not in ('total-activity', 'voxel-activity'):
+            raise ValueError('Unknown activity normalization')
+        out['normalization'] = doc['normalization']
+    if 'fullSourceActivityBq' in doc or 'rasterActivityBq' in doc:
+        full, raster = doc.get('fullSourceActivityBq'), doc.get('rasterActivityBq')
+        if not all(_number(a) and a > 0 for a in (full, raster)):
+            raise ValueError('Expected positive fullSourceActivityBq and rasterActivityBq')
+        volume = math.prod(placement['fovMm']) / math.prod(placement['grid'])
+        actual = float(activity.sum(dtype=np.float64)) * volume
+        if (not math.isfinite(actual) or actual > full * (1 + 2e-6)
+                or abs(actual - raster) > max(1e-5, actual * 2e-6)):
+            raise ValueError('Source raster activity mismatch')
+        out.update(fullSourceActivityBq=full, rasterActivityBq=raster)
+    return dict(out, activity=activity, isotope=iso)
 
 
 def freeze_attenuation(source, folder):
@@ -331,6 +405,12 @@ def counts(source, acquisition):
                  source=dict(contract='miphys-count-source-v96', inputUnits='Bq/mm3',
                              referenceTime='scan-start', fullSourceActivityBq=activity,
                              rasterActivityBq=activity))
+    origin = model['source']
+    for key in ('normalization', 'fullSourceActivityBq', 'rasterActivityBq'):
+        if key in source:
+            origin[key] = source[key]
+    if acquisition['randoms'] and origin['fullSourceActivityBq'] > origin['rasterActivityBq'] * (1 + 2e-6):
+        raise ValueError('Singles/randoms requires the complete emitting source inside the native grid')
     validate(model)
     return model
 

@@ -1,6 +1,12 @@
 # HD numerical qualification
 
-## Version 0.5 file-based HD
+## Version 0.6 file-based HD
+
+The scene and archive tests cover aligned external volumes, checksum failures, invalid geometry, recipe order and exposure consistency. The file regression below also runs on v0.6. For a new exported experiment, record the original ZIP digest, build commit, runtime manifest, `ab6/file-inputs.json`, `ab6/mpi-setup.json` and `ab6/batch-status.json`. Confirm the expected number of stages, shared readout digest, correction flags and completed update count for every recipe. Initial dry-run estimates do not establish actual memory use or image equivalence.
+
+On Linux with two local MPI ranks, the small synthetic export completed acquisition and two 24-update recipes, toggling #12 while retaining #8. A larger synthetic export passed input planning only. Full-scale cluster results require separate verification.
+
+## Version 0.5 file-based HD baseline
 
 Run from a fresh Linux build with two available local MPI slots. Run one test suite at a time.
 

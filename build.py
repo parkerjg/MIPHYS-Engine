@@ -31,7 +31,7 @@ def verify():
             "miphys_otf_pairs.py", "otf_prepare.py", "otf_response.py", "otf_attenuation.py", "otf_attenuation.cpp", "ram_scanner.py"}:
         raise ValueError("Unexpected runtime inventory")
     # Retain the source snapshot as historical provenance. Reviewed changes
-    # to inherited runtime files have their own v0.5 release digests.
+    # to inherited runtime files have their own v0.6 release digests.
     changes = json.loads((BASE / "upstream.json").read_bytes())["engine_changes"]
     for path, expected in original.items():
         expected = changes.get(path, expected)
@@ -50,6 +50,28 @@ def check_build():
     return record["runtime"]
 
 
+def driver_hashes():
+    paths = [BASE / name for name in ("acquisition.py", "reqon.py", "cli.py", "build.py")]
+    paths.extend(sorted((BASE / "miphys").glob("*.py")))
+    return {p.relative_to(BASE).as_posix(): sha(p) for p in paths}
+
+
+def checkout(drivers):
+    """Record a clean Git build. A source archive remains usable without Git."""
+    if not (BASE / ".git").exists():
+        return None
+    def git(*args):
+        return subprocess.check_output(["git", "-C", str(BASE), *args],
+                                       stderr=subprocess.DEVNULL).decode().strip()
+    try:
+        commit = git("rev-parse", "--verify", "HEAD")
+        git("diff", "--quiet", "HEAD", "--")
+        git("ls-files", "--error-unmatch", "--", *drivers)
+        return commit
+    except (OSError, subprocess.CalledProcessError):
+        return None
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--verify", action="store_true", help="Check source inventory only")
@@ -63,13 +85,14 @@ def main():
     with tempfile.TemporaryDirectory(dir=RUNTIME) as tmp:
         target = Path(tmp)
         subprocess.run(["bash", "build.sh", str(target)], cwd=RUNTIME, env=env, check=True)
-        record = dict(runtime=version, libraries={name: sha(target / name) for name in LIBS},
+        drivers = driver_hashes()
+        record = dict(engineCommit=checkout(drivers), drivers=drivers, runtime=version, libraries={name: sha(target / name) for name in LIBS},
                       compiler=env.get("CXX", "g++"), mpi=env["MPI_CC"])
         (target / RECEIPT.name).write_text(json.dumps(record, indent=2) + "\n")
         for name in (*LIBS, RECEIPT.name):
             (target / name).replace(RUNTIME / name)
     check_build()
-    print("Built MIPHYS Engine v0.5 for the current CPU and MPI installation.")
+    print("Built MIPHYS Engine v0.6 for the current CPU and MPI installation.")
 
 
 if __name__ == "__main__":

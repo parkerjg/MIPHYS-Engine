@@ -1,6 +1,6 @@
-# MIPHYS Engine v0.5
+# MIPHYS Engine v0.6
 
-Simulate discrete PET measurements and reconstruct them with three-dimensional ordered-subsets expectation maximization (OSEM). Supply your own scanner, source, acquisition settings and reconstruction recipes as separate files. The Engine builds execution plans locally. A Linux checkout with Python, a C++ compiler and MPI can run the examples without a website account or a saved system matrix.
+Simulate discrete PET measurements and reconstruct them with three-dimensional ordered-subsets expectation maximization (OSEM). Supply your own scanner, optional scene, source, acquisition settings and reconstruction recipes as separate files. The Engine builds execution plans locally. A Linux checkout with Python, a C++ compiler and MPI can run the examples without a website account or a saved system matrix.
 
 [Input formats](docs/file-formats.md) · [Saved geometry](docs/stored.md) · [MPI planning](docs/layout.md) · [Validation](docs/validation.md) · [Provenance](docs/provenance.md)
 
@@ -19,6 +19,36 @@ python build.py
 ```
 
 The defaults are `mpicc` and `g++`. The build places three shared libraries and their receipt in `runtime/`. Build once before launching jobs. Rebuild after changing runtime versions, MPI installations or target CPUs.
+
+## Run an exported experiment
+
+The v0.6 file interface accepts a resolved scene, a calibrated scanner, a scan-start activity volume, acquisition settings and ordered reconstruction recipes. An HD experiment ZIP transports these independent inputs. It contains no executable code or projector. You can also supply the files directly.
+
+In WEBWORLD, open the experiment in Experiments and select **Experiment library → Export for MIPHYS Engine 0.6**. Review the download before sharing it. The archive contains your response probabilities, activity and optional quantitative references. Retain the original ZIP for reproduction. Use a new destination directory when unpacking.
+
+```bash
+python3 -m miphys.bundle miphys-experiment.zip inputs
+f=inputs
+python3 acquisition.py --check --strategy onfly \
+  --scanner "$f/scanner.json" --scene "$f/scene.json" --source "$f/source.json" \
+  --settings "$f/acquisition.json" --recon "$f/recon-01.json" --recon "$f/recon-02.json" \
+  --nodes 16 --ranks-per-node 48 --memory-gib 240 --output runs/measurements
+```
+
+The example checks a two-recipe experiment. Match the number and order of `--recon` arguments to `experiment.json`. Omit `--check` and supply `--mpi` under the appropriate MPI launcher to acquire on multiple nodes. For a local run, use one node and a rank count and memory limit suitable for the computer and input.
+
+### Big Red 200
+
+Run from a clean v0.6 checkout with the ZIP in the parent directory. The [Slurm example](examples/br200-hd.sbatch) loads the site modules and builds on the compute node. It reads the ZIP directly, so skip manual unpacking for this workflow. Replace ACCOUNT with the allocation.
+
+```bash
+bash examples/br200-hd.sbatch --check ../miphys-experiment.zip
+sbatch -A ACCOUNT examples/br200-hd.sbatch ../miphys-experiment.zip
+```
+
+Check the grid, isotope, activity, expected or sampled counts, recipe order and memory estimate before submitting. The example requests 16 nodes with 48 ranks and 240 GiB per node for up to 8 hours. It launches a single MPI step for detector setup, acquisition and every exported reconstruction. The actual routing and memory check runs in MPI. Keep the ZIP and checkout unchanged through completion. Use separate checkouts for concurrent builds.
+
+Read `hd-JOBID.log`. The job keeps the verified inputs in `runs/JOBID/inputs/`, the shared measurements in `runs/JOBID/acq/readout/` and images under `runs/JOBID/acq/recon-NN/`. For two recipes, expect `PASS 3 stages` and 24 completed updates in each reconstruction summary. Check `acq/ab6/batch-status.json` for the build commit and readout digest. These checks verify execution and reuse. Compare the images separately when qualifying a new scanner.
 
 ## Acquire and run two reconstructions
 
@@ -74,7 +104,7 @@ result = reconstruct(
 print(result / "reconstruction.nii")
 ```
 
-The optional `projector` keyword supplies a saved V2 weights directory. Omit `recon` for acquisition alone. To inspect individual files, use `from miphys import inputs` and call `inputs.scanner(path)`, `inputs.source(path)`, `inputs.acquisition(path)` or `inputs.reconstruction(path)`. The [file guide](docs/file-formats.md) includes a NumPy volume generator and details of dimensions, units, coordinates, calibration and count settings.
+The optional `projector` keyword supplies a saved V2 weights directory. Omit `recon` for acquisition alone. To inspect individual files, use `from miphys import inputs` and call `inputs.scanner(path)`, `inputs.scene(path)`, `inputs.source(path, scene_path=scene)`, `inputs.acquisition(path)` or `inputs.reconstruction(path)`. The [file guide](docs/file-formats.md) includes a NumPy volume generator and details of dimensions, units, coordinates, calibration and count settings.
 
 ## Outputs
 
