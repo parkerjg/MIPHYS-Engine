@@ -39,6 +39,8 @@ def broadcast(w, data):
 def run(w, config, progress, *, workspace=ROOT, trace=False):
     stages = config['stages']
     first = Path(stages[0]['folder'])
+    from ram_scanner import setup
+    setup(w,config,workspace)
     initial = load(first/'execution.json')
     mode = config['strategy']
     scanning = config['acquire']
@@ -65,7 +67,8 @@ def run(w, config, progress, *, workspace=ROOT, trace=False):
             if config['background']:
                 inline.bind(folder)
         from otf_prepare import check_inputs
-        check_inputs(scanner, mode, load(acq/'request.json'), acq)
+        if not load(acq/'request.json').get('ramPlan'):
+            check_inputs(scanner, mode, load(acq/'request.json'), acq)
         if scanning or config['generate']:
             lock = open(str(readout)+'.lock','a')
             fcntl.flock(lock,fcntl.LOCK_EX)

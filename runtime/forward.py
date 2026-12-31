@@ -26,6 +26,8 @@ def neighbors(nf, nt, nz):
 
 def read_tables(plan,manifest=None):
     if plan.get("detectorOperator")=="geometric":return None
+    from ram_scanner import table_cache
+    if plan['responseManifestSha256'] in table_cache:return table_cache[plan['responseManifestSha256']]
     folder = Path(plan["compact"])
     if manifest is None:
         raw = (folder/"manifest.json").read_bytes()

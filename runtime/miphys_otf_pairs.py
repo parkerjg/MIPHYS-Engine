@@ -62,7 +62,7 @@ def _configuration(c, raw):
                 axialOriginMm=center[2] - fov[2] / 2)
 
 
-def _xy(c, cfg, nodes, nz):
+def _xy(c, cfg, nodes, nz, owned=None):
     """Clip once per pair of transverse crystal positions, independent of ring."""
     n = len(nodes) // nz
     normals = c['boreNormals']
@@ -83,6 +83,9 @@ def _xy(c, cfg, nodes, nz):
     batch = max(1, 16384 // n)
     for first in range(0, n, batch):
         stop = min(first + batch, n)
+        if owned is not None and not any(t in owned for t in range(first,stop)):
+            table.extend([None]*(stop-first))
+            continue
         i, j = np.nonzero(blocks[first:stop, None] < blocks[None, :])
         i += first
         a = xy[i][:, [0, 0, 1, 1]].reshape(-1, 3)
@@ -127,7 +130,7 @@ def _z(c, cfg, nodes, nz):
     return dz, tuple(x.reshape(nz, nz, 4) for x in spans)
 
 
-def _enumerate(c, cfg, nodes, root, workers, repairs=None):
+def _enumerate(c, cfg, nodes, root, workers, repairs=None, owned=None):
     n = len(nodes)
     nz = int(np.max(c['rings'])) + 1
     # V2 order is block, tangential crystal, axial crystal. Each block's
@@ -138,7 +141,7 @@ def _enumerate(c, cfg, nodes, root, workers, repairs=None):
             not (layout[..., :2] == layout[:, :1, :, :1, :2]).all() or
             not (layout[..., 2] == layout[:1, :, :1, :, 2]).all()):
         raise ValueError('Unsupported ordering or non-separable detector geometry')
-    xy = _xy(c, cfg, nodes, nz)
+    xy = _xy(c, cfg, nodes, nz, owned)
     dz, zspans = _z(c, cfg, nodes, nz)
     excluded = {}
     for i, j in c['excluded']:
@@ -149,7 +152,9 @@ def _enumerate(c, cfg, nodes, root, workers, repairs=None):
     whole = {}
     if zspans is None and np.min(dz) >= 0:
         widest = np.max(dz)
-        for t, (dest, bound, *_) in enumerate(xy):
+        for t, row in enumerate(xy):
+            if row is None:continue
+            dest, bound, *_ = row
             if (widest <= bound).all():
                 whole[t] = (dest[:, None] * nz + np.arange(nz)).astype('<u4').ravel()
 
@@ -191,10 +196,11 @@ def _enumerate(c, cfg, nodes, root, workers, repairs=None):
             data[pos:pos+len(js), 1] = js
             pos += len(js)
         folder = f'chunks/{first:06d}-{stop:06d}'
-        path = root / folder / 'pairs.bin'
+        path = root / folder / 'pairs.bin' if root is not None else None
         info = dict(bytes=data.nbytes, sha256=hashlib.sha256(data).hexdigest())
         chunk = dict(start=first, end=stop, pairs=count, entries=0,
                      folder=folder, files={'pairs.bin': info})
+        if root is None:return chunk,data
         if repairs is None:
             path.parent.mkdir()
             data.tofile(path)
@@ -216,6 +222,7 @@ def _enumerate(c, cfg, nodes, root, workers, repairs=None):
                         tmp.unlink()
         return chunk
 
+    if root is None:return generate
     (root / 'chunks').mkdir(exist_ok=repairs is not None)
     with ThreadPoolExecutor(max_workers=workers) as pool:
         return list(pool.map(generate, range(0, n-1, step) if repairs is None else repairs))
@@ -307,7 +314,7 @@ def ensure(out, expected_sha, scene, workers=1):
         return m
 
 
-def _write(root, c, cfg, identity, workers):
+def _write(root, c, cfg, identity, workers, chunks=None):
     n = len(c['centers'])
     if not 2 <= n <= 2**32:
         raise ValueError('Invalid physical-crystal count')
@@ -324,7 +331,7 @@ def _write(root, c, cfg, identity, workers):
                 crystalSizeMm=list(c['crystalSizeMm']), detectorCount=n,
                 nodesPerDetector=4, samplesPerPair=16, samplingSurface='entrance',
                 sampleOrder='A-major B-minor', storedSubrayVoxelData=False)
-    chunks = _enumerate(c, cfg, nodes, root, workers)
+    if chunks is None:chunks = _enumerate(c, cfg, nodes, root, workers)
     total = sum(x['pairs'] for x in chunks)
     if total == 0:
         raise ValueError('No incident detector pair intersects the requested grid')
@@ -344,7 +351,7 @@ def _write(root, c, cfg, identity, workers):
     return manifest
 
 
-def build(scene, configuration, out, workers=1):
+def build(scene, configuration, out, workers=1, *, ram_chunks=None):
     """Publish a fresh plan atomically. Never overwrite an unrelated directory.
 
     scene may be a JSON path, an experiment dict or siddon.scanner() output.
@@ -364,12 +371,13 @@ def build(scene, configuration, out, workers=1):
         fcntl.flock(lock, fcntl.LOCK_EX)
         if out.is_symlink():
             raise ValueError('Use a dedicated pair-plan directory')
+        if ram_chunks is not None and out.exists():raise FileExistsError(out)
         if out.exists() and any(out.iterdir()):
             old = json.loads((out / 'manifest.json').read_bytes())
             if old.get('key') != _digest(identity):
                 raise ValueError('Pair plan belongs to another scanner, grid, acceptance or engine')
             return verify(out)
         with TemporaryDirectory(dir=out.parent, prefix='.' + out.name + '.pairs-') as tmp:
-            m = _write(Path(tmp), c, cfg, identity, workers)
+            m = _write(Path(tmp), c, cfg, identity, workers, ram_chunks)
             os.replace(tmp, out)
         return m

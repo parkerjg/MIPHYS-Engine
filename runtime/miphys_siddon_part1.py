@@ -70,7 +70,7 @@ def atomic(path,obj):
 
 
 def scanner(path):
-    doc=json.loads(Path(path).read_text(encoding='utf-8-sig'))
+    doc=path if isinstance(path,dict) else json.loads(Path(path).read_text(encoding='utf-8-sig'))
     if 'inputs' in doc and 'config' in doc['inputs']:
         c=doc['inputs']['config'];opt=doc.get('options',{})
     elif isinstance(doc.get('scanner',{}).get('geometry'),dict):

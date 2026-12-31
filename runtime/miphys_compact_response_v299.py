@@ -37,7 +37,7 @@ def export_tables(inputs,builder,folder):
     for name,value in arrays.items():
         a=np.ascontiguousarray(value,dtype=DTYPES[name]);buffer=io.BytesIO();np.save(buffer,a,allow_pickle=False)
         filename=name+'.npy';write_bytes(folder/filename,buffer.getvalue())
-        files[filename]=dict(bytes=(folder/filename).stat().st_size,sha256=digest(folder/filename),dtype=DTYPES[name],shape=list(a.shape))
+        files[filename]=dict(bytes=buffer.tell(),sha256=hashlib.sha256(buffer.getbuffer()).hexdigest(),dtype=DTYPES[name],shape=list(a.shape))
     core=dict(contract=CONTRACT,identity=inputs['identity'],geometryKey=inputs['manifest']['key'],
       dimensions=dict(faces=t.nf,tangential=t.nt,axial=t.nz,entryGrid=t.grid),files=files,
       formula='R[m,p] = sum_s w_s P(mA|pA,s) P(mB|pB,s)',coefficientDtype='float64-le',samplesPerPair=16,
@@ -57,8 +57,11 @@ def load_tables(folder):
     a={}
     for name,dt in DTYPES.items():
         p=folder/(name+'.npy');f=m['files'][p.name]
-        if p.is_symlink() or p.stat().st_size!=f['bytes'] or digest(p)!=f['sha256']:raise ValueError('Compact table checksum/size mismatch: '+name)
-        v=np.load(p,mmap_mode='r',allow_pickle=False)
+        import io
+        if p.is_symlink():raise ValueError('Unexpected table symlink')
+        raw=p.read_bytes()
+        if len(raw)!=f['bytes'] or hashlib.sha256(raw).hexdigest()!=f['sha256']:raise ValueError('Compact table checksum/size mismatch: '+name)
+        v=np.load(io.BytesIO(raw),allow_pickle=False)
         if v.dtype!=np.dtype(dt) or list(v.shape)!=f['shape'] or not v.flags.c_contiguous:raise ValueError('Compact array layout mismatch')
         if v.dtype.kind=='f' and not np.isfinite(v).all():raise ValueError('Nonfinite compact table')
         a[name]=v

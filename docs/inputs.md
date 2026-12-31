@@ -1,6 +1,6 @@
 # Running prepared HD jobs
 
-The v0.3 interface retains the HD plan format and file identities. Start with `examples/make_fixture.py` to see every field populated for a supported geometric scanner. Run only trusted, locally prepared scientific plans. They contain filesystem paths and can reference large arrays.
+The v0.4 interface retains the HD plan format and file identities. Start with `examples/make_fixture.py` to see every field populated for a supported geometric scanner. Run only trusted, locally prepared scientific plans. They contain filesystem paths and can reference large arrays.
 
 For a matrix-free run see [On-the-fly](on-the-fly.md). The scanner plan can point to a verified pair-only directory. The original saved geometry format remains valid for previously acquired HD data.
 

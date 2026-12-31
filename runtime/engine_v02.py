@@ -10,7 +10,7 @@ from plan import atomic, digest
 from resident import require
 import web_batch
 
-VERSION = '0.3'
+VERSION = '0.4'
 ROOT = Path(__file__).resolve().parent
 UPSTREAM = 'e69ed53cce4dc4bf0d26dd34eac1cec6942983e4'
 

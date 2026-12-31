@@ -104,7 +104,10 @@ def prepare(root):
              undefinedMaterialSum=float(before[op.labels==65535].sum()),
              outsideOrUndefinedFraction=float(1-after.sum()/before.sum()) if before.sum()>0 else 0.,
              discretization=op.reports))
-    if flags.get('attenuation') and pair_plan:
+    if flags.get('attenuation') and q.get('ramPlan'):
+        from otf_attenuation import read_factors, FOLDER
+        read_factors(q, geometry, root/FOLDER)
+    elif flags.get('attenuation') and pair_plan:
         from otf_attenuation import prepare as prepare_factors
         from miphys_otf_pairs import ensure
         source = base.parent/'scene.json'
@@ -204,6 +207,7 @@ def check(folder, publish=False):
     state = dict(contract='miphys-inline-ab6-readout-v2', pipelineRunId=q['pipelineRunId'],
                  acquisitionRequestSha=digest(acq/'request.json'),readoutSha256=receipt['readoutSha256'],
                  readout=str(path))
+    if q.get('ramPlan'):state['mpiScanner']=q['mergedProjectorV286']
     marker = acq/'ab6-measurement.json'
     if publish:
         if folder.resolve()!=acq/'ab6':

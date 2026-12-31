@@ -3,10 +3,11 @@ import json,hashlib
 import numpy as np
 from pathlib import Path
 
-def load(p):return json.loads(Path(p).read_text())
+from ram_scanner import read
+def load(p):return json.loads(read(p))
 
 def load_digest(path):
-    raw=Path(path).read_bytes()
+    raw=read(path)
     return json.loads(raw),hashlib.sha256(raw).hexdigest()
 
 def input_state(args, request=None, acquiring=False):

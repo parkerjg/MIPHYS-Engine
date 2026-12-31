@@ -42,9 +42,13 @@ class Fly:
             from plan import digest
             dist=st['m']['angularDistribution']
             path=st['base']/dist['file']
-            if digest(path)!=dist['sha256']:raise ValueError('V2 scanner quadrature identity changed')
+            from ram_scanner import angular_bytes
+            import io,hashlib
+            raw=angular_bytes.get(str(path))
+            if raw is None:raw=path.read_bytes()
+            if hashlib.sha256(raw).hexdigest()!=dist['sha256']:raise ValueError('V2 scanner quadrature identity changed')
             dim=plan['dimensions']
-            with np.load(path,allow_pickle=False) as file:
+            with np.load(io.BytesIO(raw),allow_pickle=False) as file:
                 nodes=file['nodes_mm'];norm=file['outward_normals']
             width=dim['tangential']*dim['axial']
             if not np.array_equal(norm,np.repeat(norm[::width],width,axis=0)):raise ValueError('Unexpected entrance normals')

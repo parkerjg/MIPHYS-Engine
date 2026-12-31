@@ -201,7 +201,7 @@ def acquisition(root,s,op,progress=lambda p:None,*,background_only=False):
     # Acollinearity changes pair correlation, not the isotropic photon marginal.
     # Do NOT use the Gaussian image-surrogate photon-source.npy for singles.
     source=root/('annihilation-source.npy' if s.get('positronRangeModel') else 'truth.npy')
-    points,weights=source_nodes(arrays.load(source,mmap_mode='r'),cfg,opt['sourceGrid'])
+    points,weights=source_nodes(arrays.load(source,mmap_mode=None if s.get('ramPlan') else 'r'),cfg,opt['sourceGrid'])
     if not len(points): raise ValueError('No retained activity for singles')
     transmission=None
     if s.get('acquisitionPhysics',{}).get('attenuation'):

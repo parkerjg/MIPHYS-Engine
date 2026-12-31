@@ -42,7 +42,8 @@ def read_factors(q, m, folder):
     """Read the pinned inventory on a rank without rehashing unowned scalars."""
     _validate(q, m)
     folder = Path(folder)
-    raw = (folder / 'manifest.json').read_bytes()
+    from ram_scanner import read
+    raw = read(folder / 'manifest.json')
     am = json.loads(raw)
     if (hashlib.sha256(raw).hexdigest() != q.get('onFlyAttenuationSha256')
             or am.get('contract') != CONTRACT or am.get('status') != 'complete'
@@ -210,3 +211,71 @@ def prepare(acq, q):
             sha = digest(folder/'manifest.json')
             os.replace(folder, final)
             return sha
+
+
+def mpi_factors(w, acq, q, m, scanning):
+    """Recreate FP64 transmission only for chunks intersecting this rank."""
+    from ram_scanner import fan, share, gather, vectors, immutable
+    from miphys_native_runtime_v212 import prepare as compile_lib, FLAGS
+    from miphys_pair_attenuation_v309 import rasterize
+    import io
+    folder = acq/FOLDER
+    base = acq/'ram-scanner'/'weights'
+    angular = base/'angular-distribution-v2.npz'
+    raw = fan(w,None if w.rank else angular.read_bytes())
+    if hashlib.sha256(raw).hexdigest()!=m['angularDistribution']['sha256']:
+        raise ValueError('MPI angular geometry changed')
+    with np.load(io.BytesIO(raw),allow_pickle=False) as data:
+        nodes = np.ascontiguousarray(data['nodes_mm'],dtype='<f8')
+        norm = data['outward_normals']
+    grid = grid_for(nodes,m['configuration'])
+    meta = mu = None
+    if not w.rank:
+        _validate(q,m)
+        with np.load(base/'detectors.npz',allow_pickle=False) as data:
+            nz = int(np.max(data['rings']))+1
+        with TemporaryDirectory() as tmp:
+            path = Path(tmp)/'mu.f64'
+            desc = rasterize(base,q,dict(grid=grid),path,lambda *args:None)
+            mu = path.read_bytes()
+        # Build in the current allocation, including standalone ReQon.
+        library = compile_lib(Path.cwd()/'native-otf',SOURCE,FLAGS,['otf_factors'])
+        meta = [nz,str(library),hashlib.sha256(mu).hexdigest()]
+        print('MPI distributed #3 transmission',flush=True)
+    nz,library,sha = share(w,meta)
+    kernel = _kernel(library)
+    mu = np.frombuffer(fan(w,mu),dtype='<f8')
+    axes = _axis_arrays(grid)
+    if len(mu)!=int(np.prod(axes[0])) or hashlib.sha256(mu).hexdigest()!=sha:
+        raise ValueError('Invalid MPI attenuation map')
+    tasks = _tasks(m)
+    rows = []
+    for i,task in enumerate(tasks):
+        chunk = m['chunks'][task['chunk']]
+        pairs = vectors.get(str(base/chunk['folder']/'pairs.bin'))
+        if pairs is None:continue
+        values = np.empty(len(pairs),dtype='<f8')
+        for start in range(0,len(pairs),2048):
+            batch = pairs[start:start+2048]
+            scales = _scales(nodes,norm,batch)
+            if kernel(len(batch),len(nodes),nz,*map(ptr,(batch,nodes,scales,*axes,mu,values[start:]))):
+                raise ValueError('MPI transmission kernel failed')
+        name = f'factors/{i:06d}.f64'
+        rows.append((name,dict(bytes=values.nbytes,sha256=hashlib.sha256(values).hexdigest())))
+        vectors[str(folder/name)] = values
+    all_rows = gather(w,rows)
+    path = folder/'manifest.json'
+    if not w.rank:
+        files = dict(all_rows)
+        if len(files)!=len(tasks) or any(files[k]!=v for k,v in all_rows):
+            raise ValueError('Missing or inconsistent MPI transmission')
+        if scanning:
+            folder.mkdir()
+            atomic(path,dict(contract=CONTRACT,status='complete',pairs=m['pairs'],scaleTasks=tasks,
+                             files=files,identity=dict(geometrySha256=digest(base/'manifest.json'),
+                             rasterSha256=sha,grid=grid,attenuation=desc,storage='rank-memory')))
+            q['onFlyAttenuationSha256'] = digest(path)
+        _,saved,_ = read_factors(q,m,folder)
+        if saved['files']!=files or saved['identity']['rasterSha256']!=sha:
+            raise ValueError('Recomputed transmission differs from measurement')
+    immutable[path] = fan(w,None if w.rank else path.read_bytes())

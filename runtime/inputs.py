@@ -10,7 +10,8 @@ import numpy as np
 from frozen import input_state
 from forward import read_tables
 
-def readjson(path):return json.loads(Path(path).read_text())
+from ram_scanner import read
+def readjson(path):return json.loads(read(path))
 def state(request,plan,acquiring=False):
     request=Path(request).resolve()
     r=readjson(request/'request.json')
@@ -123,6 +124,11 @@ def segments_for_range(plan,lo,hi):
 VECTOR_IO = dict(calls=0, bytes=0)
 
 def vector(path,dtype,count,offset):
+    from ram_scanner import vectors
+    if str(path) in vectors:
+        a=vectors[str(path)].reshape(-1)[offset:offset+count]
+        if a.dtype!=np.dtype(dtype) or a.size!=count:raise ValueError('Invalid MPI vector range')
+        return a
     with open(path,'rb') as f:
         f.seek(int(offset)*np.dtype(dtype).itemsize);a=np.fromfile(f,dtype,count=int(count))
     if a.size!=count:raise IOError('Short read: '+str(path))

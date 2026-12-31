@@ -48,7 +48,7 @@ def plan(folders, scanning, input_path, runtime_sha):
         stages.append(dict(folder=str(folder), **{k: sha(p) for k, p in files.items()}))
     q = read(acq / "request.json")
     if q.get("kind") != "acquisition" or q.get("mcAbsolute") or q.get("mcExperiment"):
-        raise ValueError("v0.3 accepts only discrete HD acquisitions")
+        raise ValueError("v0.4 accepts only discrete HD acquisitions")
     if q.get('mergedProjectorV286',{}).get('onFlyPairs') and initial['mode'] != 'onfly':
         raise ValueError("A pair-only acquisition requires On-the-fly")
     if scanning:
@@ -56,7 +56,7 @@ def plan(folders, scanning, input_path, runtime_sha):
             raise ValueError("Acquisition requires the native <acquisition>/ab6 stage and local readout")
         if measurement.exists() or (acq / "ab6-measurement.json").exists() or (acq / "complete").exists():
             raise ValueError("Acquisition already exists. Use reqon.py or a fresh acquisition directory.")
-        if not (acq / "truth.npy").is_file():
+        if not q.get("ramPlan") and not (acq / "truth.npy").is_file():
             raise ValueError("Missing prepared native activity grid truth.npy")
     else:
         if input_path and input_path.resolve() != measurement.resolve():
@@ -70,13 +70,13 @@ def plan(folders, scanning, input_path, runtime_sha):
     if not scanning and q.get("inlineAb6Version") and not sealed:
         raise ValueError("Missing acquisition measurement seal")
     config = dict(stages=stages, acquire=scanning, generate=scanning, runtime=runtime_sha,
-                  strategy=initial["mode"], background=False, inlineSource=scanning or sealed)
+                  strategy=initial["mode"], background=bool(scanning and q.get("ramPlan") and q.get("matchedRandomsVersion")), inlineSource=scanning or sealed)
     config["batchId"] = hashlib.sha256(json.dumps(config, sort_keys=True).encode()).hexdigest()
     return config, initial, measurement
 
 
 def main(scanning):
-    p = argparse.ArgumentParser(description="MIPHYS v0.3 HD " +
+    p = argparse.ArgumentParser(description="MIPHYS v0.4 HD " +
                                 ("acquisition, with optional inline OSEM" if scanning else "OSEM reconstruction"))
     p.add_argument("stage", type=Path, help="Prepared AB6 stage directory containing execution.json")
     p.add_argument("--then", action="append", type=Path, default=[], metavar="STAGE",

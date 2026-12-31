@@ -16,6 +16,9 @@ from miphys_compact_response_v299 import (CONTRACT, CompactResponse, export_tabl
 
 
 def _samples(inputs):
+    if inputs.get('mpi_samples') is not None:
+        yield from inputs['mpi_samples']
+        return
     chunks = inputs['manifest']['chunks']
     indices = [i for i, c in enumerate(chunks) if c['pairs']]
     if not indices:
@@ -34,11 +37,12 @@ def _samples(inputs):
                 yield index, int(row), np.fromfile(stream, '<u4', 2).reshape(1, 2)
 
 
-def _compile(root, inputs):
+def _compile(root, inputs, native=None):
     folder = root / 'compact-response'
-    ref = ResponseBuilder(inputs, root / 'native-cache')
+    native = native or root/'native-cache'
+    ref = ResponseBuilder(inputs, native)
     m = export_tables(inputs, ref, folder)
-    table = CompactResponse(folder, root / 'native-cache')
+    table = CompactResponse(folder, native)
     rows = []
     rng = np.random.default_rng(299)
     for index, row, pair in _samples(inputs):
@@ -74,8 +78,8 @@ def _compile(root, inputs):
                     reportSha256=digest(folder / 'verification.json')))
 
 
-def prepare_response(cache, scene, model, root):
-    """Return the frozen AB6 response descriptor. Run once before launching MPI."""
+def prepare_response(cache, scene, model, root, mpi_samples=None):
+    """Return the frozen AB6 response descriptor. One coordinator per scanner."""
     root, cache = Path(root).resolve(), Path(cache).resolve()
     root.mkdir(parents=True, exist_ok=True)
     with (root / 'run.lock').open('a+b') as lock:
@@ -84,15 +88,30 @@ def prepare_response(cache, scene, model, root):
                    geometryManifestSha256=digest(cache / 'manifest.json'),
                    cache=str(cache), empiricalDetectorModel=model)
         inputs = load_inputs(req, pair_plan=True)
+        inputs["mpi_samples"] = mpi_samples
         q = root / 'request.json'
         if q.exists():
-            if json.loads(q.read_bytes()) != req:
+            if json.loads(q.read_bytes()) != (req if mpi_samples is None else dict(req,empiricalDetectorModel={'sha256':model['sha256']})):
                 raise ValueError('Use a fresh #12 directory for a different scanner or model')
         else:
-            save_json(q, req)
+            # The parent acquisition already preserves the complete payload.
+            save_json(q, req if mpi_samples is None else dict(req,empiricalDetectorModel={'sha256':model['sha256']}))
         folder = root / 'compact-response'
         if not (folder / 'complete.json').exists():
-            _compile(root, inputs)
+            if mpi_samples is None:
+                _compile(root, inputs)
+            else:
+                # Compile, fsync and sample on local memory where available.
+                # Keep the executable cache off noexec shared memory mounts.
+                import shutil, tempfile, os
+                from miphys_compact_response_v299 import BUDGET, MIN_FREE
+                ram = Path('/dev/shm')
+                use_ram = (ram.is_dir() and os.access(ram,os.W_OK) and
+                           shutil.disk_usage(ram).free > MIN_FREE+BUDGET)
+                with tempfile.TemporaryDirectory(dir=ram if use_ram else None) as tmp:
+                    local = Path(tmp)
+                    _compile(local, inputs, native=root/'native-cache')
+                    shutil.copytree(local/'compact-response',folder)
         report = verify(root)['report']
         if (report['identity'] != inputs['identity'] or not report['sampledPairs']
                 or report['allSamplesBitwiseEqual'] is not True):
