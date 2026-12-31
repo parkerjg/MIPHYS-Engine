@@ -22,7 +22,7 @@ from miphys_count_statistics_v96 import CATALOG, validate
 from plan import atomic, digest
 
 
-def scanner(root):
+def scanner(root, pair_only=False):
     segmentation = dict(mode='physical-crystals', crystalSizeTangentialMm=3.0,
                         crystalSizeAxialMm=3.0, miniBlocksTangential=1,
                         crystalsPerMiniTangential=3, axialBlockRings=1,
@@ -32,14 +32,20 @@ def scanner(root):
     scene = dict(scanner=dict(geometry=geometry))
     scene_file, weights = root / 'scene.json', root / 'weights'
     atomic(scene_file, scene)
-    subprocess.run([
-        sys.executable, RUNTIME / 'miphys_siddon_part1.py', '--scene', scene_file,
-        '--matrix', '12', '12', '--transverse-fov-mm', '24', '24',
-        '--native-slice-mm', '3', '--projector-version', '2',
-        '--saved-attenuation-version', '0', '--max-obliquity-deg', '90',
-        '--detectors-per-chunk', '96', '--workers', '1', '--out', weights
-    ], check=True, env=dict(os.environ, MPLBACKEND='Agg'))
-    v2.verify_projector(weights, scene_file)
+    if pair_only:
+        from miphys_otf_pairs import build, verify
+        build(scene_file, dict(grid=[12,12,2], fovMm=[24,24,6], nativeSliceMm=3,
+                               maxObliquityDeg=90, detectorsPerChunk=96), weights)
+        verify(weights)
+    else:
+        subprocess.run([
+            sys.executable, RUNTIME / 'miphys_siddon_part1.py', '--scene', scene_file,
+            '--matrix', '12', '12', '--transverse-fov-mm', '24', '24',
+            '--native-slice-mm', '3', '--projector-version', '2',
+            '--saved-attenuation-version', '0', '--max-obliquity-deg', '90',
+            '--detectors-per-chunk', '96', '--workers', '1', '--out', weights
+        ], check=True, env=dict(os.environ, MPLBACKEND='Agg'))
+        v2.verify_projector(weights, scene_file)
     manifest = weights / 'manifest.json'
     inventory = json.loads(manifest.read_bytes())
     chunk, = inventory['chunks']
@@ -70,9 +76,10 @@ def count_model(activity, expected):
     return model
 
 
-def prepare(root, ranks, mode, expected):
+def prepare(root, ranks, mode, expected, *, saved=False):
     root.mkdir(parents=True, exist_ok=False)
-    scene, config, plan = scanner(root)
+    pairs = mode == 'onfly' and not saved
+    scene, config, plan = scanner(root, pairs)
     acquisition = root / 'acquisition'
     acquisition.mkdir()
     z, y, x = np.indices(config['grid'][::-1])
@@ -85,6 +92,8 @@ def prepare(root, ranks, mode, expected):
     common = dict(pipelineRunId=uuid.uuid4().hex, cache=plan['geometry'], compactPipelineVersion=301,
                   response='geometric-density-v1', countStatisticsModel=model,
                   mergedProjectorV286=dict(geometryManifestSha256=plan['geometryManifestSha256']))
+    if pairs:
+        common['mergedProjectorV286']['onFlyPairs'] = True
     atomic(acquisition / 'request.json', dict(common, kind='acquisition', experiment=scene,
            acquisitionPhysics=dict(countStatistics=True, empiricalDetector=False)))
     request = dict(common, kind='reconstruction', acquisition=str(acquisition),
@@ -112,7 +121,8 @@ if __name__ == '__main__':
     parser.add_argument('--ranks', type=int, default=2, choices=range(1, 9))
     parser.add_argument('--mode', default='ultrafast', choices=['ultrafast', 'conventional', 'onfly'])
     parser.add_argument('--expected', action='store_true', help='Save expected coincidences without Poisson noise.')
+    parser.add_argument('--saved', action='store_true', help='Use the original stored fixture for comparison')
     args = parser.parse_args()
     if args.destination.exists():
         parser.error('Specify a new destination directory')
-    prepare(args.destination.resolve(), args.ranks, args.mode, args.expected)
+    prepare(args.destination.resolve(), args.ranks, args.mode, args.expected, saved=args.saved)

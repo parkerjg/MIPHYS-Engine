@@ -48,7 +48,9 @@ def plan(folders, scanning, input_path, runtime_sha):
         stages.append(dict(folder=str(folder), **{k: sha(p) for k, p in files.items()}))
     q = read(acq / "request.json")
     if q.get("kind") != "acquisition" or q.get("mcAbsolute") or q.get("mcExperiment"):
-        raise ValueError("v0.2 accepts only discrete HD acquisitions")
+        raise ValueError("v0.3 accepts only discrete HD acquisitions")
+    if q.get('mergedProjectorV286',{}).get('onFlyPairs') and initial['mode'] != 'onfly':
+        raise ValueError("A pair-only acquisition requires On-the-fly")
     if scanning:
         if folders[0] != acq / "ab6" or measurement.parent.resolve() != acq:
             raise ValueError("Acquisition requires the native <acquisition>/ab6 stage and local readout")
@@ -74,7 +76,7 @@ def plan(folders, scanning, input_path, runtime_sha):
 
 
 def main(scanning):
-    p = argparse.ArgumentParser(description="MIPHYS v0.2 HD " +
+    p = argparse.ArgumentParser(description="MIPHYS v0.3 HD " +
                                 ("acquisition, with optional inline OSEM" if scanning else "OSEM reconstruction"))
     p.add_argument("stage", type=Path, help="Prepared AB6 stage directory containing execution.json")
     p.add_argument("--then", action="append", type=Path, default=[], metavar="STAGE",

@@ -1,12 +1,12 @@
 # Source and data inventory
 
-This research snapshot was extracted from HD at commit `e69ed53cce4dc4bf0d26dd34eac1cec6942983e4`. The runtime SHA-256 inventory digest is `09727aa101ea32307e201350859c1f843aa2de098c6a1fa81074770073e79ca8`.
+This research snapshot was extracted from HD at commit `e69ed53cce4dc4bf0d26dd34eac1cec6942983e4`. Run `python build.py --verify` for the exact release inventory digest.
 
-- `upstream.json` lists the original paths relative to the source tools directory and the original digests. Filenames are flattened in `runtime/`, matching the production staging layout. The 142 entries in the original AB6 batch manifest retain their exact bytes, including native kernels, the solver, acquisition routines and six JSON data files.
-- Of the three further source adapters, `miphys_ab6_inline.py` and `reqon_ab6_report.py` are unchanged. The sole adaptation to `web_batch.py` separates the status and audit output folder from the compiled library location and exposes the existing optional solver trace. See `orchestration.diff` for every changed line.
-- `engine_v02.py` is the common MPI launcher. It is included alongside the source adapters in the 163-file release manifest. The standalone CLI and optional web integration use the same versioned runtime. The website integration is distributed separately.
+- Version 0.3 retains the upstream SHA-256 values in `upstream.json`. The `engine_changes` section records the reviewed changes to those inherited files. The 168-file `runtime/SHA256SUMS` inventory covers both inherited code and the Engine additions. The historical `orchestration.diff` describes the original extraction only.
+- The Engine adds the V2 pair generator, scanner preparation and recovery, compact detector preparation and optional FP64 attenuation factor generation. The inherited changes bind these plans to AB6 and reuse the existing background estimator. No saved matrix is created by the pair generator.
+- `engine_v02.py` keeps its original filename for the common MPI launcher. Its version and the recorded runtime identity are 0.3. The CLI and the optional website adapter use this same runtime.
 - `cli.py`, `build.py`, `acquisition.py`, `reqon.py`, the geometric example, its dense checker and the qualification runner support standalone use. The four-rank crystal tests and unit tests are adapted from the same snapshot. Import paths refer to the flattened runtime. The energy fixture contains only the model and freeze helpers from the v95 energy test.
-- Version 0.2 also includes 16 unchanged preparation and support files from the same upstream tree, including the xraylib notice. The new `projector-files.json` identifies the isolated projector subset of the original batch manifest. Its paths are logical names. The runtime stores their basenames.
+- The original 0.2 extraction included 16 preparation and support files from the same upstream tree, including the xraylib notice. The new `projector-files.json` identifies the isolated projector subset of the original batch manifest. Its paths are logical names. The runtime stores their basenames.
 - The complete upstream manifest includes shared utilities for earlier modes and MC-related handling. Their presence is part of reproducing the staged source inventory. Only the HD batch interface documented in this release is supported. Historical diagnostic scripts, alternate launchers and other conditional imports may require their original test environments or additional modules.
 
 ## Data review before public distribution

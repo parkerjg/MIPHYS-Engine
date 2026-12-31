@@ -64,6 +64,8 @@ def run(w, config, progress, *, workspace=ROOT, trace=False):
                     and load(folder/'scanner-plan.json')==scanner,'Incompatible stage')
             if config['background']:
                 inline.bind(folder)
+        from otf_prepare import check_inputs
+        check_inputs(scanner, mode, load(acq/'request.json'), acq)
         if scanning or config['generate']:
             lock = open(str(readout)+'.lock','a')
             fcntl.flock(lock,fcntl.LOCK_EX)

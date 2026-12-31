@@ -20,17 +20,27 @@ FILES={'indptr.bin':'<u8','measured_pair_keys.bin':'<u8','probability.bin':'<f8'
 SOURCES=('miphys_response_v285.py','miphys_pair_response_v285.cpp','miphys_projector_v2.py',
          'miphys_native_runtime_v212.py','miphys_directional_detector_v111.py','miphys_directional_native_v146.py','miphys_directional_native_v146.cpp','miphys_siddon_part1.py')
 
-def load_inputs(request):
+def load_inputs(request, *, pair_plan=False):
     from miphys_siddon_part1 import scanner
     cache=Path(request['cache']).resolve();manifest=json.loads((cache/'manifest.json').read_text())
-    if manifest.get('contract')!='miphys-merged-angular-projector-v2' or manifest.get('status')!='complete':raise ValueError('A completed step-1 v2 projector is required')
-    if digest(cache/'manifest.json')!=request['geometryManifestSha256']:raise ValueError('Selected projector manifest changed; refresh and submit again')
-    check=manifest.get('step1Verification',{});angular=manifest.get('angularDistribution',{})
-    if check.get('passed') is not True or check.get('complete') is not True:raise ValueError('Step 1 must pass before response preparation')
-    for item,name in [(check,'step1-verification.json'),(angular,'angular-distribution-v2.npz')]:
-        if item.get('file')!=name or digest(cache/name)!=item.get('sha256'):raise ValueError('Step 1/angular payload checksum mismatch')
-    report=json.loads((cache/check['file']).read_text())
-    if not report.get('passed') or not report.get('complete') or report.get('cacheKey')!=manifest['key']:raise ValueError('Step 1 report identity mismatch')
+    if digest(cache/'manifest.json')!=request['geometryManifestSha256']:raise ValueError('Selected geometry manifest changed')
+    angular=manifest.get('angularDistribution',{})
+    if pair_plan:
+        # Only the job-local compact builder can opt into a matrix-free pair plan.
+        # This is a different verification contract from a stored V2 projector.
+        if (manifest.get('contract')!='miphys-otf-pair-plan-v1' or manifest.get('status')!='complete'
+            or manifest.get('pairVerification',{}).get('passed') is not True
+            or manifest.get('entries')!=0 or not manifest.get('pairs')
+            or sum(ch['pairs'] for ch in manifest['chunks'])!=manifest['pairs']):
+            raise ValueError('Expected a verified on-the-fly detector pair plan')
+    else:
+        if manifest.get('contract')!='miphys-merged-angular-projector-v2' or manifest.get('status')!='complete':raise ValueError('A completed step-1 v2 projector is required')
+        check=manifest.get('step1Verification',{})
+        if check.get('passed') is not True or check.get('complete') is not True:raise ValueError('Step 1 must pass before response preparation')
+        if check.get('file')!='step1-verification.json' or digest(cache/check['file'])!=check.get('sha256'):raise ValueError('Step 1 payload checksum mismatch')
+        report=json.loads((cache/check['file']).read_text())
+        if not report.get('passed') or not report.get('complete') or report.get('cacheKey')!=manifest['key']:raise ValueError('Step 1 report identity mismatch')
+    if angular.get('file')!='angular-distribution-v2.npz' or digest(cache/angular['file'])!=angular.get('sha256'):raise ValueError('Angular payload checksum mismatch')
     model=request['empiricalDetectorModel'];payload=model['payload']
     if hashlib.sha256(payload.encode()).hexdigest()!=model['sha256']:raise ValueError('Frozen #12 model checksum mismatch')
     model=json.loads(payload)

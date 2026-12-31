@@ -41,13 +41,23 @@ def check(root):
         raise ValueError('This dense check only supports the 96-crystal test fixture')
     chunk = weights / geometry['chunks'][0]['folder']
     pairs = np.fromfile(chunk / 'pairs.bin', '<u4').reshape(-1, 2)
-    starts = np.fromfile(chunk / 'indptr.bin', '<u8').astype(np.int64)
-    voxels = np.fromfile(chunk / 'voxel.bin', '<u4')
-    probability = np.fromfile(chunk / 'geometric_probability.bin', '<f8')
     truth = np.load(acquisition / 'truth.npy', allow_pickle=False).ravel()
     voxel_volume = math.prod(config['fovMm']) / math.prod(config['grid'])
     matrix = np.zeros((len(pairs), truth.size))
-    matrix[np.repeat(np.arange(len(pairs)), np.diff(starts)), voxels] = probability * voxel_volume
+    if geometry.get('contract') == 'miphys-otf-pair-plan-v1':
+        # Independent scalar V2 implementation for the tiny test only.
+        import miphys_siddon_part1 as siddon
+        from miphys_projector_v2 import reference_row
+        scanner = siddon.scanner(root/'scene.json')
+        for row, (i, j) in enumerate(pairs):
+            for voxel, weight in reference_row(scanner, config, int(i), int(j)).items():
+                matrix[row, voxel] = weight * voxel_volume
+    else:
+        starts = np.fromfile(chunk / 'indptr.bin', '<u8').astype(np.int64)
+        voxels = np.fromfile(chunk / 'voxel.bin', '<u4')
+        probability = np.fromfile(chunk / 'geometric_probability.bin', '<f8')
+        matrix[np.repeat(np.arange(len(pairs)), np.diff(starts)), voxels] = probability * voxel_volume
+
 
     model = load(acquisition / 'request.json')['countStatisticsModel']
     decay = math.log(2.) / model['nuclearData']['halfLifeSeconds']

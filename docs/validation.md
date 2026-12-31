@@ -1,4 +1,26 @@
-# v0.2 numerical qualification
+# HD numerical qualification
+
+## Version 0.3
+
+Use a fresh build. The end-to-end comparisons require two local MPI slots.
+
+```bash
+python -m unittest discover -s tests -p 'test_otf*.py' -v
+python tests/qualify.py --ranks 2
+python tests/qualify.py --ranks 2 --expected
+python tests/qualify_otf_readout.py
+python tests/qualify_otf_background.py
+python tests/qualify_otf_background.py --expected
+python tests/qualify_otf_combined.py
+```
+
+The two-rank geometric test compares each of 24 updates with Conventional and checks against a dense calculation. The readout test removes a pair chunk from a temporary new acquisition before separate reconstruction. It also reconstructs a temporary conventional measurement after removing the original voxel payloads. The background tests acquire with randoms and directional response, then compare #12 OFF and ON. In local expected and sampled runs all 120 face blocks per case passed, seeded counts were identical and the maximum absolute image difference across 96 updates was below 1.71 × 10⁻¹³. The #3 factor tests compare against saved V309 on separate small phantoms.
+
+The optional combined test uses two MPI ranks, a synthetic 576-crystal ring and at least 1 GiB of temporary space. A 48 × 48 × 24 run with 72,000 pairs, #3, #8 and #12 matched all 72,000 reference scalar transmissions exactly. With #8 corrected in both reconstructions, the maximum absolute differences over 24 updates were 2.10 × 10⁻¹³ for #3 and #12 both off and 2.77 × 10⁻¹³ for both on.
+
+These are fixture results. Qualify the intended scanner, effects, resource layout and MPI runtime independently before reporting full-scale equality or speed.
+
+## Historical v0.2 numerical qualification
 
 Local Linux tests used Python 3.12.16, NumPy 2.3.5, SciPy 1.17.0, Matplotlib 3.10.8, GCC 14.2.0 and Open MPI 5.0.7. The reference is the supplied source snapshot at `e69ed53cce4dc4bf0d26dd34eac1cec6942983e4`. These results characterize the fixtures below. Full ACR, distributed BR200 performance, memory limits and every correction combination need separate qualification.
 

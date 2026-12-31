@@ -16,7 +16,15 @@ def input_state(args, request=None, acquiring=False):
     m,geometry_sha=load_digest(base/'manifest.json')
     cm=None
     if q.get('compactPipelineVersion')!=301 or r.get('compactPipelineVersion')!=301 or r['mergedProjectorV286']!=d or Path(r['acquisition']).resolve()!=acq or Path(r['cache']).resolve()!=base:raise ValueError('Acquisition/reconstruction identity mismatch')
-    if m.get('status')!='complete' or m.get('step1Verification',{}).get('passed') is not True or m['configuration'].get('projectorVersion')!=2 or geometry_sha!=d['geometryManifestSha256']:raise ValueError('Expected verified v2 geometry')
+    if m.get('status')!='complete' or m['configuration'].get('projectorVersion')!=2 or geometry_sha!=d['geometryManifestSha256']:
+        raise ValueError('Expected verified v2 geometry')
+    if d.get('onFlyPairs') or m.get('contract')=='miphys-otf-pair-plan-v1':
+        if (d.get('onFlyPairs') is not True or m.get('contract')!='miphys-otf-pair-plan-v1'
+                or m.get('entries')!=0 or m.get('pairVerification',{}).get('passed') is not True
+                or m.get('pairVerification',{}).get('complete') is not True):
+            raise ValueError('Unverified on-the-fly pair plan')
+    elif m.get('step1Verification',{}).get('passed') is not True:
+        raise ValueError('Expected verified v2 geometry')
     if q['acquisitionPhysics'].get('empiricalDetector'):
         compact=Path(d['responseRoot']).resolve()/'compact-response'
         cm,response_sha=load_digest(compact/'manifest.json')
@@ -37,7 +45,10 @@ def input_state(args, request=None, acquiring=False):
         selected=bool(q['acquisitionPhysics'].get('attenuation'))
     else:
         selected=bool(r.get('corrections',{}).get('attenuation',r.get('attenuationCorrection',False))) and not args.geometry_only
-    if selected:
+    if selected and d.get('onFlyPairs'):
+        from otf_attenuation import read_factors, FOLDER
+        attenuation = read_factors(q, m, acq / FOLDER)
+    elif selected:
         matches={}
         for p in ((acq if acquiring else recon)/'merged-application-v286').glob('compact301-*/manifest.json'):
             a=load(p);ident=a.get('postResponseV290',{}).get('identity',{});at=a.get('savedAttenuationOperator',{})

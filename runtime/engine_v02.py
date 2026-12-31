@@ -10,7 +10,7 @@ from plan import atomic, digest
 from resident import require
 import web_batch
 
-VERSION = '0.2'
+VERSION = '0.3'
 ROOT = Path(__file__).resolve().parent
 UPSTREAM = 'e69ed53cce4dc4bf0d26dd34eac1cec6942983e4'
 
@@ -19,7 +19,7 @@ def execute(config, workspace, *, trace=False):
     """Run one validated AB6 plan in one MPI lifetime, retaining resident state."""
     w = Wire(ROOT / 'wire.so')
     status = dict(index=0, stage='setup', done=0, engineVersion=VERSION,
-                  upstream=UPSTREAM, engineRepository='parkerjg/miphys-engine',
+                  upstream=UPSTREAM, engineRepository='parkerjg/MIPHYS-Engine',
                   engineCommit=config.get('engineCommit'), batchId=config['batchId'],
                   count=len(config['stages']), mode=config['strategy'])
     try:

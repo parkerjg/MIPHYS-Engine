@@ -33,19 +33,24 @@ def stage(root, name):
 
 
 def prepare(root):
-    """Only the native source and attenuation factors. Forward work belongs to acquire.py."""
+    """Prepare native source and optional backgrounds. Forward work belongs to acquire.py."""
     import numpy as np
     import miphys_array_store_v150 as arrays
     q = load(root/'request.json')
     flags = q['acquisitionPhysics']
     if q['kind'] != 'acquisition' or q.get('inlineAb6Version') != 'experiment-ab6-inline-v2':
         raise ValueError('Expected an inline AB6 acquisition')
-    if any(flags.get(k) for k in ('randoms','rateEffects','scatter')):
-        raise ValueError('Missing prerequisite background or angular setup')
     base = Path(q['cache'])
     if digest(base/'manifest.json') != q['mergedProjectorV286']['geometryManifestSha256']:
         raise ValueError('Scanner changed before acquisition')
-    cfg = load(base/'manifest.json')['configuration']
+    geometry = load(base/'manifest.json')
+    pair_plan = geometry.get('contract') == 'miphys-otf-pair-plan-v1'
+    if pair_plan and (geometry.get('status') != 'complete' or
+                      geometry.get('pairVerification', {}).get('passed') is not True):
+        raise ValueError('Missing verified on-the-fly detector pair inventory')
+    if flags.get('rateEffects') or flags.get('scatter') or (flags.get('randoms') and not pair_plan):
+        raise ValueError('Missing prerequisite background or angular setup')
+    cfg = geometry['configuration']
     stage(root, 'Preparing the native AB6 source')
     raw = gzip.decompress(base64.b64decode(q['sourceGzip'], validate=True))
     truth = np.frombuffer(raw, dtype='<f4').reshape(cfg['grid'][::-1]).astype(float)
@@ -99,7 +104,16 @@ def prepare(root):
              undefinedMaterialSum=float(before[op.labels==65535].sum()),
              outsideOrUndefinedFraction=float(1-after.sum()/before.sum()) if before.sum()>0 else 0.,
              discretization=op.reports))
-    if flags.get('attenuation'):
+    if flags.get('attenuation') and pair_plan:
+        from otf_attenuation import prepare as prepare_factors
+        from miphys_otf_pairs import ensure
+        source = base.parent/'scene.json'
+        ensure(base, q['mergedProjectorV286']['geometryManifestSha256'],
+               source if source.is_file() else q['experiment'], workers=1)
+        stage(root, 'Preparing on-the-fly attenuation from the frozen mu-map')
+        q['onFlyAttenuationSha256'] = prepare_factors(root, q)
+        save(root/'request.json', q)
+    elif flags.get('attenuation'):
         from miphys_pair_attenuation_v309 import SavedAttenuationProjector
         stage(root, 'Preparing pair attenuation from the saved geometry')
         projector = SavedAttenuationProjector(q)
@@ -110,7 +124,40 @@ def prepare(root):
         save(target/'manifest.json',dict(postResponseV290=dict(identity=dict(descriptor=q['mergedProjectorV286'])),
              savedAttenuationOperator=dict(enabled=True,identity=projector.attenuation_identity,
                                            factorRoot=str(projector.attenuation_root))))
+    if flags.get('randoms'):
+        prepare_randoms(root, q)
     stage(root, 'Projecting the AB6 measurement')
+
+
+def prepare_randoms(root, q):
+    """Freeze matched #8 rates without projecting an intermediate primary image."""
+    from types import SimpleNamespace
+    import miphys_array_store_v150 as arrays
+    from miphys_progress_v150 import atomic
+    from miphys_randoms_v104 import acquisition
+    root = Path(root)
+    ready = root/'ab6-background-ready'
+    ready.unlink(missing_ok=True)
+    base = Path(q['cache'])
+    manifest = load(base/'manifest.json')
+    if (digest(base/'manifest.json') != q['mergedProjectorV286']['geometryManifestSha256']
+            or manifest.get('status') != 'complete'
+            or manifest.get('pairVerification', {}).get('passed') is not True
+            or any(q['acquisitionPhysics'].get(k) for k in ('scatter', 'rateEffects'))):
+        raise ValueError('Invalid on-the-fly #8 request or detector pair plan')
+    op = SimpleNamespace(root=base, manifest=manifest)
+    if q['acquisitionPhysics'].get('empiricalDetector'):
+        from miphys_empirical_detector_v109 import validate
+        validate(q)
+        if q['empiricalDetectorModel']['sha256'] != q['mergedProjectorV286']['modelSha256']:
+            raise ValueError('Singles detector response and compact #12 table differ')
+    with arrays.session():
+        receipt = acquisition(root, q, op, lambda p: atomic(root/'progress.json', p),
+                              background_only=True)
+    if digest(root/'randoms-v104/background/blocks.json') != receipt['backgroundManifestSha256']:
+        raise ValueError('Matched randoms inventory changed before publication')
+    ready.write_text('ready\n')
+    return receipt
 
 
 def bind(folder):
@@ -164,6 +211,18 @@ def check(folder, publish=False):
         doc = load(manifest)
         if not doc.get('complete') or not doc.get('blocks') or doc['identity']['acquisitionRequestSha']!=state['acquisitionRequestSha']:
             raise ValueError('Incomplete AB6 measurement')
+        if q.get('matchedRandomsVersion') == 1:
+            report = load(acq/'randoms-report.json')
+            if report.get('primaryFromAb6'):
+                if report['backgroundManifestSha256'] != r.get('randomsBackgroundSha256'):
+                    raise ValueError('Randoms inventory changed before AB6 publication')
+                total = doc['physicalCounts']['expectedCounts']
+                random = report['randomExpectedCounts']
+                if not (0 <= random <= total * (1 + 2e-12) and total > 0):
+                    raise ValueError('Invalid AB6 randoms count accounting')
+                report.update(primaryExpectedCounts=max(0.,total-random),
+                              randomFraction=min(1.,random/total))
+                save(acq/'randoms-report.json',report)
         save(marker,state)
         save(acq/'ab6-acquisition.json', dict(**state, seconds=doc['seconds'],mode=plan['mode'],
              positiveBins=doc['positiveBins'], measuredSignal=doc['measuredSignal'],

@@ -180,7 +180,14 @@ def scanner_normalization(root,s):
 
 @progress_io.stage('Singles and randoms')
 @arrays.transaction
-def acquisition(root,s,op,progress=lambda p:None):
+def acquisition(root,s,op,progress=lambda p:None,*,background_only=False):
+    # In a matrix-free AB6 job, the primary projection is performed exactly once,
+    # in acquire.py. The one-photon singles model is independent of that result.
+    if background_only and (s.get('kind')!='acquisition' or s.get('matchedRandomsVersion')!=1
+            or op.manifest.get('contract')!='miphys-otf-pair-plan-v1'
+            or not s['acquisitionPhysics'].get('randoms') or s.get('scatterModel')
+            or s.get('rateEffectsModel') or s.get('crystalCalibration')):
+        raise ValueError('Expected a matched, matrix-free randoms request without scatter or rate effects')
     root=Path(root);k=validate(s);d=s['randomsModel'];opt=d['settings'];cfg=op.manifest['configuration']
     if cfg.get('endpointPsf'): raise ValueError('Singles requires a projector without embedded endpoint PSF')
     (root/'randoms-report.json').unlink(missing_ok=True)
@@ -273,27 +280,32 @@ def acquisition(root,s,op,progress=lambda p:None):
         out=csv.writer(f);out.writerow(['detector_id','singles_start_cps','expected_singles_counts'])
         out.writerows(zip(response.ids,singles,singles*i1))
     identity=hashlib.sha256(json.dumps(dict(model=d,countModel=s['countStatisticsModel'],source=psf.digest(source),singles=psf.digest(folder/'singles-start-cps.npy'),projector=psf.digest(op.root/'manifest.json'),readout=response.model,acceptance=c['rule'],implementation=psf.digest(Path(__file__))),sort_keys=True).encode()).hexdigest()
-    measured=root/'detector-readout';meta=psf.inventory(measured,response.model);old={tuple(v['faces']):v for v in meta['blocks']}
+    if not background_only:
+        measured=root/'detector-readout';meta=psf.inventory(measured,response.model);old={tuple(v['faces']):v for v in meta['blocks']}
     blocks=[];bg_blocks=[];total=primary=0.;factor=2*d['windowNs']*1e-9*i2/k if s.get('acquisitionPhysics',{}).get('randoms') else 0.
     for j,(a,b) in enumerate(pairs):
         ia,ib=response.groups[a],response.groups[b];name=psf.block_name(a,b)
         # Singles already include readout. Pair acceptance belongs to coincidence processing.
         value=factor*np.outer(singles[ia],singles[ib])*acceptance(c,cfg,ia,ib)
-        prior=measured/name
-        if (a,b) in old:
-            if psf.digest(prior)!=old[a,b]['sha256']: raise ValueError('Primary readout checksum mismatch')
-            true=arrays.load(prior,allow_pickle=False)
-        else: true=np.zeros_like(value)
-        if true.shape!=value.shape: raise ValueError('Randoms/readout topology mismatch')
-        total+=float(value.sum());primary+=float(true.sum())
+        total+=float(value.sum())
+        if not background_only:
+            prior=measured/name
+            if (a,b) in old:
+                if psf.digest(prior)!=old[a,b]['sha256']: raise ValueError('Primary readout checksum mismatch')
+                true=arrays.load(prior,allow_pickle=False)
+            else: true=np.zeros_like(value)
+            if true.shape!=value.shape: raise ValueError('Randoms/readout topology mismatch')
+            primary+=float(true.sum())
         save_array(background/name,value);bg_blocks.append(receipt(background,a,b))
         if matched:
             bg_blocks[-1]['dataSha256']=hashlib.sha256(np.ascontiguousarray(value,dtype='<f8')).hexdigest()
-        save_array(prior,true+value);blocks.append(receipt(measured,a,b))
+        if not background_only:
+            save_array(prior,true+value);blocks.append(receipt(measured,a,b))
         progress(dict(stage='Randoms: accepted detector-pair expectations',facePairsDone=j+1,facePairsTotal=len(pairs),updatedAt=time.time()))
     atomic(background/'blocks.json',dict(contract=psf.CONTRACT,model=response.model,identity=identity,blocks=bg_blocks,units='expected random counts / exposureSeconds'))
-    meta.update(blocks=blocks,inputSum=primary+total,outputSum=primary+total,randomsIdentity=identity)
-    atomic(measured/'blocks.json',meta)
+    if not background_only:
+        meta.update(blocks=blocks,inputSum=primary+total,outputSum=primary+total,randomsIdentity=identity)
+        atomic(measured/'blocks.json',meta)
     inventory=[]
     arrays.commit()
     for p in sorted(folder.rglob('*')):
@@ -326,6 +338,8 @@ def acquisition(root,s,op,progress=lambda p:None):
         audit.update(matchedRandomsVersion=1,geometrySha256=projector['geometryManifestSha256'],
                      responseSha256=projector.get('responseManifestSha256'),
                      backgroundManifestSha256=psf.digest(background/'blocks.json'))
+    if background_only:
+        audit.update(primaryFromAb6=True,primaryExpectedCounts=None,randomFraction=None)
     atomic(root/'randoms-report.json',audit)
     if reference is not None:
         from miphys_crystals_v107 import calibrate

@@ -56,6 +56,8 @@ class RankStore:
         self.angular_rows=bool(st.get('applyAngularRows'))
         if self.angular_rows and mode!='onfly':
             self.keep_endpoints=mode=='ultrafast'
+        if st.get('d',{}).get('onFlyPairs') and mode!='onfly':
+            raise ValueError('A detector pair plan has no saved geometry coefficients')
         self.fly=None
         if mode=='onfly':
             if (not self.keep_endpoints or args.threads!=1

@@ -1,4 +1,4 @@
-# MIPHYS Engine v0.2
+# MIPHYS Engine v0.3
 
 The standalone CLI and the optional WEBWORLD HD pathway use the same `runtime/` sources. WEBWORLD retrieves a pinned GitHub commit, verifies its SHA-256 inventory and stages those files for the cluster. Jobs record the runtime digest and, for WEBWORLD runs, the pinned commit in `engine-run.json`. Local CLI runs record a null commit because a working tree can differ from Git.
 
@@ -41,8 +41,10 @@ The example builds a verified 16-face, 96-crystal scanner with 2,000 incident de
 
 ## Run acquisition and reconstruction separately
 
+This example generates an ordered incident pair list directly from the scanner and grid. No saved voxel projector is required for either stage. See [On-the-fly](docs/on-the-fly.md) for the data boundary, optional effects and recovery rules.
+
 ```bash
-python examples/make_fixture.py runs/separate --mode conventional --expected
+python examples/make_fixture.py runs/separate --mode onfly --expected
 python acquisition.py runs/separate/acquisition/ab6
 python reqon.py runs/separate/recon --input runs/separate/acquisition/readout --trace
 python examples/check_fixture.py runs/separate
@@ -56,11 +58,11 @@ The two commands start separate MPI sessions. The reconstruction consumes an exi
 | --- | --- |
 | `ultrafast` | Keep rank-owned geometry and reusable operators resident across compatible stages. |
 | `conventional` | Process precomputed coefficients in the groups specified by the execution plan. |
-| `onfly` | Compute finite-face geometry on demand. The plan and incident pair indices remain required. |
+| `onfly` | Generate the incident pairs once and compute 16-ray finite-face geometry on demand. |
 
 Choose the mode when preparing the plan. The engine checks placement and eligibility before using it. The example accepts `--expected` to replace sampled integer counts with noise-free expected counts. Full-size traces can consume substantial storage. Enable them only for diagnostics.
 
-For production-sized input, use a prepared HD stage as described in [the input guide](docs/inputs.md). The included example is a working reference for building the files programmatically. This release does not translate arbitrary WEBWORLD exports or create all production scanner, detector-response and background caches. Browser execution, Monte Carlo acquisition, listmode import and other OSEM schedules remain outside v0.2.
+For production-sized input, use a prepared HD stage as described in [the input guide](docs/inputs.md). The included example is a working reference for building the files programmatically. This release does not translate arbitrary WEBWORLD exports or create all production scanner, detector-response and background caches. Browser execution, Monte Carlo acquisition, listmode import and other OSEM schedules remain outside v0.3.
 
 ## Verification and release
 
