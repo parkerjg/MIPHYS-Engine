@@ -1,6 +1,6 @@
 # Running prepared HD jobs
 
-For standalone v0.6 commands with separate files see the [README](../README.md) and [file formats](file-formats.md). This page describes the older positional stage interface only.
+For standalone v0.7 commands with separate files see the [README](../README.md) and [file formats](file-formats.md). This page describes the older positional stage interface only.
 
 The prepared interface retains the HD plan format and file identities. Start with `examples/make_fixture.py` to see every field populated for a supported geometric scanner. Run only trusted, locally prepared scientific plans. They contain filesystem paths and can reference large arrays.
 

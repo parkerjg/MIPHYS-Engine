@@ -16,7 +16,7 @@ from build import RUNTIME, RECEIPT, check_build, driver_hashes, verify
 from plan import atomic, digest
 from . import inputs, layout, stored
 
-DATASET = 'miphys-hd-measurements-v1'
+from .measurement import FILE_CONTRACT as DATASET, SEAL, open_measurement
 
 
 def read(path):
@@ -84,21 +84,11 @@ def _new(args, acq, device):
     return q, scanner, manifest, src
 
 
-def _existing(args, acq, device):
-    """Recover the forward model from the sealed measurement, without a source or old stages."""
-    q = read(acq / 'request.json')
-    if q.get('fileContract') != DATASET or q.get('kind') != 'acquisition':
-        raise ValueError('Expected a file-mode HD measurement directory. Use prepared stages for legacy data.')
+def _existing(args, data, device):
+    """Recover a standalone Engine forward model from the sealed measurement."""
+    acq, q, sealed = data.root, data.request, data.seal
     if q['scannerSha256'] != device['sha256'] or q['experiment'] != device['scene']:
         raise ValueError('Scanner or calibration differs from the acquisition')
-    sealed = read(acq / 'ab6-measurement.json')
-    readout = acq / 'readout'
-    if (not (acq / 'complete').is_file() or sealed.get('contract') != 'miphys-inline-ab6-readout-v2'
-            or sealed['pipelineRunId'] != q['pipelineRunId']
-            or sealed['acquisitionRequestSha'] != digest(acq / 'request.json')
-            or sealed['readoutSha256'] != digest(readout / 'blocks.json')
-            or sealed['readout'] != str(readout)):
-        raise ValueError('Incomplete, changed or relocated acquisition')
     desc = q['mergedProjectorV286']
     root = Path(q['cache'])
     m = geometry(root, desc['geometryManifestSha256'])
@@ -157,18 +147,26 @@ def prepare(args, scanning, plan, release):
     out = args.output.resolve()
     if out.exists() or args.output.is_symlink():
         raise FileExistsError(f'Choose a new output directory. Already exists at {out}')
-    device = inputs.scanner(args.scanner)
+    data = replay = None
     recipes = [inputs.reconstruction(p) for p in (args.recon if scanning else [args.settings])]
     if scanning:
         acq = out
-        q, scanner, manifest, src = _new(args, acq, device)
+        readout = acq/'readout'
+        q, scanner, manifest, src = _new(args, acq, inputs.scanner(args.scanner))
     else:
-        acq = args.input.resolve(strict=True)
-        if acq.name == 'readout' and (acq / 'blocks.json').is_file():
-            acq = acq.parent
+        data = open_measurement(args.input)
+        acq, readout = data.root, data.readout
         if acq in out.parents:
             raise ValueError('Select a new reconstruction directory outside the measurement dataset')
-        q, scanner, manifest = _existing(args, acq, device)
+        if data.web:
+            from . import webworld
+            if args.scanner is not None:
+                raise ValueError('Omit --scanner to use the original sealed WEBWORLD scanner')
+            q, scanner, manifest, replay = webworld.existing(data, args)
+        else:
+            if args.scanner is None:
+                raise ValueError('Provide --scanner for a standalone Engine measurement')
+            q, scanner, manifest = _existing(args, data, inputs.scanner(args.scanner))
     physics = q['acquisitionPhysics']
     for i, recipe in enumerate(recipes, 1):
         for name, enabled in recipe['corrections'].items():
@@ -187,7 +185,13 @@ def prepare(args, scanning, plan, release):
         r = _stage_request(acq, q, recipes[0])
         if physics['randoms']:
             r['randomsBackgroundSha256'] = digest(acq / 'randoms-v104/background/blocks.json')
-        read_manifest(acq / 'readout', dict(acq=acq, q=q, r=r), scanner)
+        verified = read_manifest(readout, dict(acq=acq, q=q, r=r), scanner)
+        if verified != data.manifest:
+            raise ValueError('Readout changed during planning')
+        print(f"{data.provenance()['origin']} | sealed {verified['contract']} | {readout}", flush=True)
+        print(f"Readout SHA-256 {data.seal['readoutSha256']} | {len(verified['blocks'])} detector blocks | "
+              f"{scanner['incidentPairs']} incident pairs | grid {q['nativeGrid']['grid']}", flush=True)
+        print('Acquisition physics', {k: v for k, v in physics.items() if v}, flush=True)
     mem = ex['memory']
     print(f"HD {args.strategy} | {args.nodes} x {args.ranks_per_node} ranks | "
           f"{mem['peakGiB']:.2f} GiB/node estimated, {mem['usableGiB']:.2f} usable | "
@@ -222,18 +226,22 @@ def prepare(args, scanning, plan, release):
         atomic(folder / 'request.json', _stage_request(acq, q, recipe))
         atomic(folder / 'scanner-plan.json', scanner)
         atomic(folder / 'execution.json', dict(ex, scannerRun=str(folder),
-               scannerPlan=str(folder / 'scanner-plan.json'), matchedReadout=str(acq / 'readout')))
+               scannerPlan=str(folder / 'scanner-plan.json'), matchedReadout=str(readout)))
         if physics['randoms'] and not (scanning and q.get('ramPlan')):
             bind(folder)
-    config, _, _ = plan(folders, scanning, None if scanning else acq / 'readout', release)
+    config, _, _ = plan(folders, scanning, None if scanning else readout, release)
+    if replay:
+        config['replayScene'] = replay
     drivers = driver_hashes()
     receipt = read(RECEIPT)
     if receipt.get('drivers') == drivers and receipt.get('runtime') == release:
         config['engineCommit'] = receipt.get('engineCommit')
     atomic(folders[0] / 'file-inputs.json', dict(
-        contract=DATASET, scannerSha256=q['scannerSha256'],
-        **{key: q[key] for key in ('sceneSha256', 'sourceSha256') if key in q},
-        nativeActivitySha256=q['nativeActivitySha256'], runtimeSha256=release,
+        contract=SEAL if data and data.web else DATASET,
+        **{key: q[key] for key in ('sceneSha256', 'sourceSha256', 'scannerSha256', 'nativeActivitySha256') if key in q},
+        **({'measurement': data.provenance()} if data else {}),
+        geometryManifestSha256=scanner['geometryManifestSha256'],
+        responseManifestSha256=scanner['responseManifestSha256'], runtimeSha256=release,
         engineCommit=config.get('engineCommit'), drivers=drivers,
         grid=q['nativeGrid'], memory=ex['memory'], mode=ex['mode'],
         acquisition=bool(scanning), reconstructions=recipes[int(scanning):]))

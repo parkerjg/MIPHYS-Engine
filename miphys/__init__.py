@@ -4,7 +4,7 @@ import os
 import subprocess
 import sys
 
-__version__ = '0.6'
+__version__ = '0.7'
 ROOT = Path(__file__).resolve().parents[1]
 
 
@@ -19,10 +19,12 @@ def _local_modules():
 def _run(command, scanner, settings, output, strategy, projector, ranks, memory_gib,
          check, trace, extra):
     out = Path(output).resolve()
-    args = [sys.executable, str(ROOT / command), '--scanner', os.fspath(scanner),
+    args = [sys.executable, str(ROOT / command),
             '--settings', os.fspath(settings), '--output', str(out),
             '--strategy', strategy, '--ranks-per-node', str(ranks),
             '--memory-gib', str(memory_gib), *extra]
+    if scanner is not None:
+        args.extend(['--scanner', os.fspath(scanner)])
     if projector is not None:
         args.extend(['--projector', os.fspath(projector)])
     if check:
@@ -51,9 +53,9 @@ def acquire(*, scanner, source, settings, output, scene=None, recon=(), strategy
                 ranks, memory_gib, check, trace, extra)
 
 
-def reconstruct(*, scanner, input, settings, output, strategy='onfly', projector=None,
+def reconstruct(*, scanner=None, input, settings, output, strategy='onfly', projector=None,
                 ranks=1, memory_gib=8, check=False, trace=False):
-    """Reconstruct an existing measurement directory without access to source activity."""
+    """Reconstruct a sealed acquisition. Omit scanner for WEBWORLD inputs."""
     return _run('reqon.py', scanner, settings, output, strategy, projector,
                 ranks, memory_gib, check, trace, ['--input', os.fspath(input)])
 
@@ -68,9 +70,9 @@ def iter_counts(directory):
     import io
     import json
     import numpy as np
-    root = Path(directory)
-    folder = root / 'readout'
-    seal = json.loads((root / 'ab6-measurement.json').read_bytes())
+    from .measurement import open_measurement
+    data = open_measurement(directory)
+    folder, meta = data.readout, data.manifest
 
     def checked(path, expected):
         raw = path.read_bytes()
@@ -78,14 +80,23 @@ def iter_counts(directory):
             raise ValueError(f'Checksum mismatch for {path.name}')
         return json.loads(raw)
 
-    meta = checked(folder / 'blocks.json', seal['readoutSha256'])
-    index = checked(folder / 'arrays-v150.json', meta['arrayIndexSha256'])
-    if (not (root / 'complete').is_file() or meta['complete'] is not True
-            or index.get('contract') != 'miphys-array-store-v150' or not meta['blocks']):
-        raise ValueError('Expected a completed file-mode HD measurement')
     dim = meta['identity']['dimensions']
     width = dim['tangential'] * dim['axial']
-    dtype = np.dtype('<i8' if meta['physicalCounts']['poisson'] else '<f8')
+    dtype = np.dtype('<i8' if (meta.get('physicalCounts') or {}).get('poisson') else '<f8')
+
+    def validate(arr, entry):
+        if (arr.shape != (width, width) or arr.dtype != dtype or not arr.flags.c_contiguous
+                or hashlib.sha256(arr).hexdigest() != entry['dataSha256']):
+            raise ValueError('Measurement array failed validation')
+        return tuple(entry['faces']), arr
+
+    if 'arrayIndexSha256' not in meta:
+        for entry in meta['blocks']:
+            yield validate(np.load(folder / entry['file'], allow_pickle=False), entry)
+        return
+    index = checked(folder / 'arrays-v150.json', meta['arrayIndexSha256'])
+    if index.get('contract') != 'miphys-array-store-v150':
+        raise ValueError('Unsupported measurement index')
     names = {v['pack'] for v in index['arrays'].values()}
     if len(names) != 1:
         raise ValueError('Expected a single measurement stream')
@@ -93,22 +104,14 @@ def iter_counts(directory):
     if name != Path(name).name or not name.endswith('.npybin'):
         raise ValueError('Invalid stream name')
     with (folder / name).open('rb') as stream:
-        seen = set()
         for entry in meta['blocks']:
             a, b = entry['faces']
-            if not 0 <= a < b < dim['faces'] or (a, b) in seen or entry['file'] != f'{a:04d}-{b:04d}.npy':
-                raise ValueError('Invalid face block')
-            seen.add((a, b))
             row = index['arrays'][entry['file']]
             if row['offset'] != stream.tell() or not 0 < row['bytes'] <= 8*width*width + 4096:
                 raise ValueError('Invalid packed record')
-            data = stream.read(row['bytes'])
-            if len(data) != row['bytes'] or hashlib.sha256(data).hexdigest() != row['sha256']:
+            raw = stream.read(row['bytes'])
+            if len(raw) != row['bytes'] or hashlib.sha256(raw).hexdigest() != row['sha256']:
                 raise ValueError(f'Damaged measurement on faces {a}, {b}')
-            arr = np.load(io.BytesIO(data), allow_pickle=False)
-            if (arr.shape != (width, width) or arr.dtype != dtype or not arr.flags.c_contiguous
-                    or hashlib.sha256(arr).hexdigest() != entry['dataSha256']):
-                raise ValueError('Measurement array failed validation')
-            yield (a, b), arr
-        if stream.read(1) or len(seen) != len(index['arrays']):
+            yield validate(np.load(io.BytesIO(raw), allow_pickle=False), entry)
+        if stream.read(1) or len(meta['blocks']) != len(index['arrays']):
             raise ValueError('Unexpected measurement payload')

@@ -12,6 +12,8 @@ Pass filenames to the command line or Python API. Each file has one role. A file
 
 The examples are synthetic. Their detector response and activity have no clinical interpretation. To start with geometry alone, remove the optional `calibration` field from a copy of the scanner and use [acquisition-basic.json](../examples/files/acquisition-basic.json) with [recon-basic.json](../examples/files/recon-basic.json).
 
+For an [existing WEBWORLD acquisition](webworld.md), supply the original acquisition directory and a reconstruction recipe. Omit `--scanner`. The frozen measurement supplies the scanner identity.
+
 ## Scanner
 
 Use `schema` equal to `miphys-scanner-v1`. The only required field besides the schema is `geometry`. The scanner has a regular ring of equally spaced planar detector faces. Face 1 lies along positive X. Subsequent faces advance toward positive Y. The axial direction is positive Z.
@@ -96,7 +98,7 @@ Use `schema` equal to `miphys-source-v1`. Supply the entire emitting volume, inc
 | `activitySha256` | Optional SHA-256 of the complete external NPY file including its header. |
 | `normalization` | Optional `total-activity` or `voxel-activity`. The array is already normalized. |
 | `fullSourceActivityBq`, `rasterActivityBq` | Supply both totals or neither. The raster integral must match the stated activity. Singles and randoms require complete source coverage. |
-| `attenuation` | Optional object with `units` equal to `cm^-1` and `values` on the same grid, using the same array conventions. Use nonnegative 511 keV attenuation coefficients. The runtime stages a little-endian float32 map of up to 67,108,864 voxels. The v0.6 file interface uses On-the-fly for #3. |
+| `attenuation` | Optional object with `units` equal to `cm^-1` and `values` on the same grid, using the same array conventions. Use nonnegative 511 keV attenuation coefficients. The runtime stages a little-endian float32 map of up to 67,108,864 voxels. The file interface uses On-the-fly for #3. |
 
 For axis length L and N voxels, spacing is L/N. The first voxel center is at center − (N−1) × spacing / 2. Scan-start activity in Bq equals the sum of voxel concentrations times the volume of one voxel in mm³. Use a single numeric NumPy array per file. Pickles and archives are rejected.
 

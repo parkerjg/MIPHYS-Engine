@@ -48,7 +48,7 @@ def plan(folders, scanning, input_path, runtime_sha):
         stages.append(dict(folder=str(folder), **{k: sha(p) for k, p in files.items()}))
     q = read(acq / "request.json")
     if q.get("kind") != "acquisition" or q.get("mcAbsolute") or q.get("mcExperiment"):
-        raise ValueError("v0.6 accepts only discrete HD acquisitions")
+        raise ValueError("v0.7 accepts only discrete HD acquisitions")
     if q.get('mergedProjectorV286',{}).get('onFlyPairs') and initial['mode'] != 'onfly':
         raise ValueError("A pair-only acquisition requires On-the-fly")
     if scanning:
@@ -76,20 +76,20 @@ def plan(folders, scanning, input_path, runtime_sha):
 
 
 def main(scanning):
-    p = argparse.ArgumentParser(description="MIPHYS v0.6 HD " +
+    p = argparse.ArgumentParser(description="MIPHYS v0.7 HD " +
                                 ("acquisition, with optional inline OSEM" if scanning else "OSEM reconstruction"))
     p.allow_abbrev = False
     p.add_argument("stage", nargs="?", type=Path, help="Legacy prepared AB6 stage directory")
     p.add_argument("--then", action="append", type=Path, default=[], metavar="STAGE",
                    help="Prepared stages only. Append a reconstruction stage (repeatable)")
-    p.add_argument("--scanner", type=Path, help="Scanner JSON, with optional calibration reference")
+    p.add_argument("--scanner", type=Path, help="Scanner JSON for file-mode inputs. Omit for a sealed WEBWORLD acquisition.")
     if scanning:
         p.add_argument("--source", type=Path, help="Source JSON and activity grid")
         p.add_argument("--scene", type=Path, help="Physical grid, placement and optional attenuation map JSON")
         p.add_argument("--recon", action="append", type=Path, default=[], metavar="RECIPE",
                        help="Run this reconstruction in the acquisition allocation (repeatable, in order)")
     else:
-        p.add_argument("--input", type=Path, help="Measurement folder (or verify readout for legacy stages)")
+        p.add_argument("--input", type=Path, help="Completed HD acquisition folder or its sealed detector readout")
     p.add_argument("--settings", type=Path, help="Acquisition settings" if scanning else "OSEM recipe")
     p.add_argument("--output", type=Path, help="New output directory")
     p.add_argument("--strategy", choices=("onfly", "ultrafast", "conventional", "streaming"),
@@ -105,7 +105,7 @@ def main(scanning):
     if args.stage is None:
         if args.then:
             p.error("--then is only for prepared stages. Use --recon with acquisition files.")
-        for name in ("scanner", "settings", "output", "source" if scanning else "input"):
+        for name in ("settings", "output", *(("scanner", "source") if scanning else ("input",))):
             if getattr(args, name) is None:
                 p.error("File mode requires --" + name)
         for name, default in (("nodes", 1), ("ranks_per_node", 1), ("memory_gib", 8)):

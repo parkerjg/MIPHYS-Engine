@@ -67,7 +67,7 @@ def run(w, config, progress, *, workspace=ROOT, trace=False):
             if config['background']:
                 inline.bind(folder)
         from otf_prepare import check_inputs
-        if not load(acq/'request.json').get('ramPlan'):
+        if not load(acq/'request.json').get('ramPlan') and not (mode=='onfly' and config.get('replayScene')):
             check_inputs(scanner, mode, load(acq/'request.json'), acq)
         if scanning or config['generate']:
             lock = open(str(readout)+'.lock','a')

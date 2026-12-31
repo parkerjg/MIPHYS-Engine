@@ -74,7 +74,7 @@ status = read('acq/ab6/batch-status.json')
 doc = read('inputs/experiment.json')
 print(json.dumps(status, indent=2))
 if (status['stage'] != 'complete' or status['done'] != len(doc['reconstructions']) + 1
-        or status['engineCommit'] != sys.argv[2] or status['engineVersion'] != doc['engineVersion']):
+        or status['engineCommit'] != sys.argv[2] or status['engineVersion'] != '0.7'):
     raise SystemExit('Check completion or build identity')
 for i, name in enumerate(doc['reconstructions'], 1):
     s = read(f'acq/recon-{i:02d}/summary.json')

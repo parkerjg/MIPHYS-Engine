@@ -73,7 +73,7 @@ def groups(n, ranks):
         yield dict(cutRuns=cuts,retainEndpoints=True)
 
 
-def generate(w, spec, base, scanning, limit):
+def generate(w, spec, base, scanning, limit, *, replay=None):
     import miphys_otf_pairs as pairs
     c = pairs.siddon.scanner(spec['scene'])
     cfg = pairs._configuration(c,spec['estimate']['configuration'])
@@ -111,19 +111,33 @@ def generate(w, spec, base, scanning, limit):
                        for i,_,rows in [eligible[k]] for j,pair in rows]
             print(f'MPI inventory verified: {n} pairs, {len(chunks)} logical chunks, zero pair files',flush=True)
     path = base/'manifest.json'
-    immutable[path] = fan(w,None if w.rank else path.read_bytes())
-    m = json.loads(immutable[path])
-    if m['configuration']!=cfg or len(starts)!=len(m['chunks']) or m['pairs']<w.size:
+    if replay is None:
+        immutable[path] = fan(w,None if w.rank else path.read_bytes())
+        m = json.loads(immutable[path])
+        configured = m['configuration'] == cfg
+    else:
+        # V2 adds projector-only configuration and coefficient inventory. The
+        # pairs must still match every original, ordered uint32 record.
+        m = replay
+        configured = (m['detectorCount']==len(nodes) and m['scannerAcceptance']==c['rule']
+                      and all(m['configuration'].get(k)==v for k,v in cfg.items()))
+    if not configured or len(starts)!=len(m['chunks']) or m['pairs']<w.size:
         raise ValueError('Saved MPI dimensions differ')
     lo,hi = ranges(w,m['pairs'])
     pos,owned = 0,[]
     for i,ch in enumerate(m['chunks']):
         end = pos+ch['pairs']
         if ch['pairs'] and pos<hi and end>lo: owned.append(i)
+        elif replay is not None and not ch['pairs'] and i%w.size==w.rank:
+            owned.append(i)
         pos = end
     if pos!=m['pairs']:raise ValueError('Invalid pair prefix')
     for i,ch,data in batch(owned):
-        if ch!=m['chunks'][i]:raise ValueError(f'Pair order or checksum changed at chunk {i}')
+        expected = m['chunks'][i]
+        if replay is not None and m['contract']==pairs.v2.CONTRACT:
+            expected = dict(start=expected['start'], end=expected['end'], pairs=expected['pairs'],
+                            entries=0, folder=expected['folder'], files={'pairs.bin':expected['files']['pairs.bin']})
+        if ch!=expected:raise ValueError(f'Pair order or checksum changed at chunk {i}')
         vectors[str(base/ch['folder']/'pairs.bin')] = data
     return m, samples if scanning and not w.rank else None
 
@@ -256,9 +270,73 @@ def share_saved(w, config, acq):
     _share_response(w, scanner)
 
 
+def _saved_factors(w, first, scanner):
+    """Retain only original scalar #3 factors for chunks intersecting this rank."""
+    from inputs import state
+    st = state(first, scanner)
+    if not st['attenuation']:
+        raise ValueError('Missing attenuation factors for this reconstruction')
+    root, manifest, tasks = st['attenuation']
+    for i, task in enumerate(tasks):
+        ch = st['m']['chunks'][task['chunk']]
+        if str(st['base']/ch['folder']/'pairs.bin') not in vectors:
+            continue
+        name = f'factors/{i:06d}.f64'
+        path = root/name
+        data = np.fromfile(path, dtype='<f8')
+        if (data.size != task['count'] or path.stat().st_size != 8*task['count']
+                or hashlib.sha256(data).hexdigest()!=manifest['files'][name]['sha256']):
+            raise ValueError('Invalid frozen #3 factors at '+name)
+        vectors[str(path)] = data
+
+
+def _replay_pairs(w, config, workspace, start):
+    """Rebuild incident indices in RAM, never lock, repair or write the old scanner."""
+    from otf_prepare import check_segments
+    if config['acquire'] or config['generate'] or config['background'] or len(config['stages'])!=1:
+        raise ValueError('Expected a read-only reconstruction')
+    first = Path(config['stages'][0]['folder'])
+    request = json.loads((first/'request.json').read_bytes())
+    acq = Path(request['acquisition']).resolve()
+    share_saved(w, config, acq)
+    scanner = json.loads(read(first/'scanner-plan.json'))
+    base = Path(scanner['geometry'])
+    raw = read(base/'manifest.json')
+    m = json.loads(raw)
+    q = json.loads(read(acq/'request.json'))
+    d = q['mergedProjectorV286']
+    if (q.get('ramPlan') or d.get('mpiRecipe') or base.resolve()!=Path(q['cache']).resolve()
+            or d!=request['mergedProjectorV286'] or d['geometryManifestSha256']!=scanner['geometryManifestSha256']
+            or hashlib.sha256(raw).hexdigest()!=scanner['geometryManifestSha256']
+            or m['contract'] not in ('miphys-otf-pair-plan-v1','miphys-merged-angular-projector-v2')):
+        raise ValueError('Unexpected acquisition or scanner identity for pair regeneration')
+    check_segments(scanner,base,m)
+    if not w.rank:
+        ex = json.loads((first/'execution.json').read_bytes())
+        if ex['ranks'] != list(groups(m['pairs'],w.size)):
+            raise ValueError('Unexpected pair ownership layout')
+        check_memory(m,scanner,ex)
+        print('Recreating frozen detector pairs in RAM on',w.size,'ranks',flush=True)
+    spec = dict(scene=config['replayScene'],estimate=m)
+    generate(w,spec,base,False,None,replay=m)
+    if not scanner['compact']:
+        path = base/m['angularDistribution']['file']
+        angular_bytes[str(path)] = fan(w,None if w.rank else path.read_bytes())
+    if request['corrections'].get('attenuation'):
+        _saved_factors(w, first, scanner)
+    if not w.rank:
+        result = dict(ranks=w.size,pairs=m['pairs'],pairFiles=0,scanner=scanner['geometryManifestSha256'],
+                      response=scanner['responseManifestSha256'],seconds=time.monotonic()-start,
+                      regeneration=m['contract'])
+        atomic(workspace/'mpi-setup.json',result)
+        print('Read-only MPI scanner ready', result, flush=True)
+
+
 def setup(w,config,workspace):
     if config['strategy']!='onfly': return
     start = time.monotonic()
+    if config.get('replayScene'):
+        return _replay_pairs(w, config, workspace, start)
     first = Path(config['stages'][0]['folder'])
     scanning = config['acquire']
     info = None

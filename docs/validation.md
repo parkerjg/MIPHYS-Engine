@@ -1,5 +1,11 @@
 # HD numerical qualification
 
+## Version 0.7 independent WEBWORLD reconstruction
+
+Run `python3 tests/qualify_webworld.py` after building with two MPI slots available. The test creates a tiny, private WEBWORLD-format fixture. It checks both input directory forms against the two original inline traces, with exact comparison of all eight sensitivities and 24 OSEM updates per recipe. It verifies source contents and modification times and requires rejection of a missing completion marker, mismatched readout path, incompatible scanner or projection strategy, nested output and damaged detector block. All deliberate changes are confined to temporary test data.
+
+For production qualification, use a completed [WEBWORLD acquisition](webworld.md). Record the original job ID, both engine commits, measurement digests, corrections, execution layouts, timing and peak memory. Compare the reconstructed volume with the corresponding original inline volume. The small fixture is a software regression test and cannot establish full-scale performance or quantitative agreement.
+
 ## Version 0.6 file-based HD
 
 The scene and archive tests cover aligned external volumes, checksum failures, invalid geometry, recipe order and exposure consistency. The file regression below also runs on v0.6. For a new exported experiment, record the original ZIP digest, build commit, runtime manifest, `ab6/file-inputs.json`, `ab6/mpi-setup.json` and `ab6/batch-status.json`. Confirm the expected number of stages, shared readout digest, correction flags and completed update count for every recipe. Initial dry-run estimates do not establish actual memory use or image equivalence.
