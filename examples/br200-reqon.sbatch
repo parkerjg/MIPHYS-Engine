@@ -104,7 +104,7 @@ result = read(out/'summary.json')
 settings = read(recipe)
 flags = settings['corrections']
 print(json.dumps(receipt, indent=2))
-if (batch['stage'] != 'complete' or batch['done'] != 1 or batch['engineVersion'] != '0.8'
+if (batch['stage'] != 'complete' or batch['done'] != 1 or batch['engineVersion'] != '0.8.1'
         or batch['engineCommit'] != sys.argv[4] or receipt['action'] != 'reused'
         or receipt['acquisitionSeconds'] != 0 or receipt['readout'] != seal['readout']
         or not (result['readoutSha'] == receipt['readoutSha256'] == seal['readoutSha256'] == batch['readoutSha256'])

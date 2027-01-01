@@ -1,5 +1,9 @@
 # HD numerical qualification
 
+## Version 0.8.1 attenuation inputs
+
+Run `python3 -m unittest discover -s tests`. The attenuation tests cover the original aligned form, independent dimensions, a reversed Y axis, translated voxel centers, disjoint box and curved supports, invalid affines, overlap rejection, primary grid sampling and single-photon path lengths. The directional singles test compares both rate vectors exactly across uneven partitions with migration between owners. Use `python3 tests/qualify_backgrounds.py` after building for multi-process background and replay checks.
+
 ## Version 0.8 effects and independent reconstruction
 
 Build on Linux and run the following commands in order with two local MPI slots available.

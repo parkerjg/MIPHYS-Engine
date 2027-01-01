@@ -46,6 +46,10 @@ def _new(args, acq, device):
         raise ValueError('Acquisition #12 requires a scanner calibration')
     if spec['attenuation'] and src['attenuation'] is None:
         raise ValueError('Acquisition #3 requires an attenuation map')
+    if spec.get('scatter') and 'attenuationGeometry' in src:
+        # Check the same full-envelope condition as runtime before allocating MPI.
+        from miphys_scatter_pipeline_v94 import validate_domain
+        validate_domain(dict(attenuationMap=src['attenuationGeometry']), cfg)
     scene = device['scene']
     ram = manifest = None
     if args.strategy == 'onfly':
@@ -73,6 +77,13 @@ def _new(args, acq, device):
              nodes=args.nodes, workers=args.ranks_per_node, memoryGbPerNode=args.memory_gib)
     if 'sceneSha256' in src:
         q['sceneSha256'] = src['sceneSha256']
+    if spec['attenuation'] and 'attenuationSupport' in src:
+        # Support placement belongs to this acquisition, never to the scanner
+        # plan or the detector-pair identity.
+        q['experiment'] = dict(scene, scene=dict(objects=[src['attenuationSupport']]))
+        inputs.attenuation_descriptor(src, acq)
+        print('Support included in #3 primary and singles attenuation.'
+              + (' Object scatter uses the labelled volume only.' if spec.get('scatter') else ''), flush=True)
     if ram:
         q['ramPlan'] = ram
     if spec['randoms']:
@@ -91,7 +102,13 @@ def _new(args, acq, device):
 def _existing(args, data, device):
     """Recover a standalone Engine forward model from the sealed measurement."""
     acq, q, sealed = data.root, data.request, data.seal
-    if q['scannerSha256'] != device['sha256'] or q['experiment'] != device['scene']:
+    recorded = q['experiment']
+    shapes = (q.get('attenuationMap') or {}).get('additionalShapes')
+    if shapes:
+        if inputs.support_shapes(recorded) != shapes:
+            raise ValueError('Support geometry differs from the acquisition attenuation map')
+        recorded = {k: v for k, v in recorded.items() if k != 'scene'}
+    if q['scannerSha256'] != device['sha256'] or recorded != device['scene']:
         raise ValueError('Scanner or calibration differs from the acquisition')
     desc = q['mergedProjectorV286']
     root = Path(q['cache'])

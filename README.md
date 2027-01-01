@@ -1,4 +1,4 @@
-# MIPHYS Engine v0.8
+# MIPHYS Engine v0.8.1
 
 Simulate discrete PET measurements and reconstruct them with three-dimensional ordered-subsets expectation maximization (OSEM). Supply your own scanner, optional scene, source, acquisition settings and reconstruction recipes as separate files. The Engine builds execution plans locally. A Linux checkout with Python, a C++ compiler and MPI can run the examples without a website account or a saved system matrix.
 
@@ -59,10 +59,10 @@ Both `recon-on.json` and `recon-off.json` request matched randoms (#8) and three
 
 The file interface accepts a resolved scene, a calibrated scanner, a scan-start activity volume, acquisition settings and ordered reconstruction recipes. An HD experiment ZIP transports these independent inputs. It contains no executable code or projector. You can also supply the files directly.
 
-In WEBWORLD, open the experiment in Experiments and select **Experiment library → Export for MIPHYS Engine 0.8**. Review the download before sharing it. The archive contains your response probabilities, activity and optional quantitative references. With additional effects it may include material labels, a detector spectrum or a measured scanner profile. Retain the original ZIP for reproduction. Use a new destination directory when unpacking.
+In WEBWORLD, open the experiment in Experiments and select **Experiment library → Export for MIPHYS Engine 0.8.1**. Review the download before sharing it. The archive contains your response probabilities, activity and optional quantitative references. With additional effects it may include material labels, a detector spectrum or a measured scanner profile. Retain the original ZIP for reproduction. Use a new destination directory when unpacking.
 
 ```bash
-python3 -m miphys.bundle miphys-experiment.zip inputs
+python3 -m miphys.bundle miphys-experiment-0.8.1.zip inputs
 f=inputs
 python3 acquisition.py --check --strategy onfly \
   --scanner "$f/scanner.json" --scene "$f/scene.json" --source "$f/source.json" \
@@ -74,14 +74,14 @@ The example checks a two-recipe experiment. Match the number and order of `--rec
 
 ### Big Red 200
 
-Run from a clean v0.8 checkout with the ZIP in the parent directory. The [Slurm example](examples/br200-hd.sbatch) loads the site modules and builds on the compute node. It reads the ZIP directly, so skip manual unpacking for this workflow. Replace ACCOUNT with the allocation.
+Run from a clean v0.8.1 checkout with the ZIP in the parent directory. The [Slurm example](examples/br200-hd.sbatch) loads the site modules and builds on the compute node. It reads the ZIP directly, so skip manual unpacking for this workflow. Replace ACCOUNT with the allocation.
 
 ```bash
-bash examples/br200-hd.sbatch --check ../miphys-experiment.zip
-sbatch -A ACCOUNT examples/br200-hd.sbatch ../miphys-experiment.zip
+bash examples/br200-hd.sbatch --check ../miphys-experiment-0.8.1.zip
+sbatch -A ACCOUNT examples/br200-hd.sbatch ../miphys-experiment-0.8.1.zip
 ```
 
-Check the grid, isotope, activity, expected or sampled counts, recipe order and memory estimate before submitting. The example requests 16 nodes with 48 ranks and 240 GiB per node for up to 8 hours. It launches a single MPI step for detector setup, acquisition and every exported reconstruction. The actual routing and memory check runs in MPI. Keep the ZIP and checkout unchanged through completion. Use separate checkouts for concurrent builds.
+Confirm the export version, acquisition effects, grid, isotope, activity, expected or sampled counts, recipe order and memory estimate before submitting. For #3, check that the original attenuation dimensions and `affineMm` are present. They may differ from the emission grid. A failed export leaves any previous ZIP unchanged. See [attenuation geometry](docs/file-formats.md#attenuation-geometry) for details. The example requests 16 nodes with 48 ranks and 240 GiB per node for up to 8 hours. It launches a single MPI step for detector setup, acquisition and every exported reconstruction. The actual routing and memory check runs in MPI. Keep the ZIP and checkout unchanged through completion. Use separate checkouts for concurrent builds.
 
 To check a different allocation before submitting, see [Slurm layout options](docs/layout.md#checking-another-slurm-layout). Read `hd-JOBID.log`. The job keeps the verified inputs in `runs/JOBID/inputs/`, the shared measurements in `runs/JOBID/acq/readout/` and images under `runs/JOBID/acq/recon-NN/`. For two recipes, expect `PASS 3 stages` and 24 completed updates in each reconstruction summary. Check `acq/ab6/batch-status.json` for the build commit and readout digest. These checks verify execution and reuse. Compare the images separately when qualifying a new scanner.
 

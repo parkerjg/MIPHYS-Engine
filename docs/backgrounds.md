@@ -55,7 +55,7 @@ Turning a correction off changes the reconstruction model while retaining the or
 
 ## Execution and checks
 
-Object scatter uses the existing MPI allocation. The coordinator consumes results in fixed order and writes indexed streams. Singles and electronics preparation use the coordinator. Compact survival tables up to 16 MiB each are distributed in RAM during sensitivity setup. Larger tables retain the shared file mapping to limit per-rank memory.
+Object scatter uses the existing MPI allocation. The coordinator consumes results in fixed order and writes indexed streams. For #3 with #12, the acquisition distributes the directional singles calculation for #8 or #9 by entrance detector. The coordinator accumulates contributions in detector order and prepares the electronics model. Other singles modes still use the coordinator. Compact survival tables up to 16 MiB each are distributed in RAM during sensitivity setup. Larger tables retain the shared file mapping to limit per-rank memory.
 
 Review `scatter-report.json`, `randoms-report.json`, `rate-effects-report.json` and `readout/blocks.json` for enabled effects. The readout stores primary and random expectations in counts and the scatter component as a rate. With #9 enabled, the expected prompt count equals `primaryAfterCounts + randomAfterCounts + scatter.after * physicalCounts.exposureSeconds`, with zero for absent terms. Poisson draws can differ from this expectation.
 

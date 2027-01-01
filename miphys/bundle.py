@@ -15,7 +15,7 @@ _MIB = 1024 * 1024
 
 
 def _inventory(doc):
-    if (doc.get('schema') != 'miphys-hd-experiment-v1' or doc.get('engineVersion') not in ('0.6', '0.7', __version__)
+    if (doc.get('schema') != 'miphys-hd-experiment-v1' or doc.get('engineVersion') not in ('0.6', '0.7', '0.8', __version__)
             or doc.get('strategy') != 'onfly' or any(doc.get(k) != v for k, v in _DOCS.items())):
         raise ValueError('Expected a compatible HD onfly experiment')
     recipes = doc.get('reconstructions')
@@ -69,6 +69,9 @@ def _references(folder, doc):
     exposure = -math.expm1(-lam * settings['durationSeconds']) * isotope['positronYield'] / lam
     if not math.isclose(exposure, doc['exposureSeconds'], rel_tol=1e-10, abs_tol=1e-10):
         raise ValueError('Exposure mismatch')
+    print('Experiment export version', doc['engineVersion'])
+    if mu is not None:
+        print('#3 attenuation grid', mu.get('dims', scene['grid']), 'affineMm', mu.get('affineMm', 'emission grid'))
     print('Verified', src['grid'], 'voxels,', src['isotope'], 'at scan start,',
           src['rasterActivityBq'], 'Bq in grid')
     if 'reference' in doc:

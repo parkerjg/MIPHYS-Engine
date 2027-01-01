@@ -140,7 +140,7 @@ def prepare(root, *, defer_backgrounds=False):
     stage(root, 'Projecting the AB6 measurement')
 
 
-def prepare_randoms(root, q):
+def prepare_randoms(root, q, world=None):
     """Freeze matched #8 rates without projecting an intermediate primary image."""
     from types import SimpleNamespace
     import miphys_array_store_v150 as arrays
@@ -168,7 +168,7 @@ def prepare_randoms(root, q):
             raise ValueError('Singles detector response and compact #12 table differ')
     with arrays.session():
         receipt = acquisition(root, q, op, lambda p: atomic(root/'progress.json', p),
-                              background_only=True)
+                              background_only=True, world=world)
     if digest(root/'randoms-v104/background/blocks.json') != receipt['backgroundManifestSha256']:
         raise ValueError('Matched randoms inventory changed before publication')
     if q['acquisitionPhysics'].get('rateEffects'):
@@ -187,10 +187,17 @@ def finish_backgrounds(w, config):
     if scatter:
         from ab6_scatter import prepare as scatter_prepare
         scatter_prepare(w, root, q)
+    flags = q['acquisitionPhysics'] if not w.rank else {}
+    distributed = share(w, bool(w.size > 1 and flags.get('empiricalDetector')
+                               and flags.get('attenuation') and q.get('attenuationMap')
+                               and (flags.get('randoms') or flags.get('rateEffects'))))
+    if distributed and w.rank:
+        from miphys_randoms_v104 import mpi_singles
+        mpi_singles(w, root)
     if not w.rank:
         if any(q['acquisitionPhysics'].get(k) for k in ('randoms', 'rateEffects')):
             stage(root, 'Preparing matched singles and electronics')
-            prepare_randoms(root, q)
+            prepare_randoms(root, q, world=w if distributed else None)
         else:
             (root/'ab6-background-ready').write_text('ready\n')
         stage(root, 'Projecting the AB6 measurement')

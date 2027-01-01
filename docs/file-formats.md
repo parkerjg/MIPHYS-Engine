@@ -76,6 +76,30 @@ These coordinates match the example source. The native grid, field of view and c
 
 A scene may include an object named `provenance` describing placement and materials. It is descriptive only. The export freezes the effects of placement in the voxel arrays. It cannot reconstruct the original editable phantom or rerasterize it at a new resolution. Change the scene in the editor and export again to do that.
 
+### Attenuation geometry
+
+Engine 0.8.1 accepts an independent attenuation grid. Specify `dims` and `affineMm` together in the `attenuation` object. Dimensions are X, Y, Z. Store the samples as a Z, Y, X array with X fastest. The 12 numbers in `affineMm` form a row-major 3 × 4 matrix that maps zero-based voxel **centers** (x, y, z, 1) to scanner coordinates in mm. Reflections and translations are already included. When both fields are absent the map inherits the emission grid and its orientation.
+
+For example, this map has decreasing Y and a center at the origin. The NPY shape is (5, 7, 9).
+
+```json
+{
+  "units": "cm^-1",
+  "values": "attenuation.npy",
+  "dims": [9, 7, 5],
+  "affineMm": [1, 0, 0, -4, 0, -1, 0, 3, 0, 0, 1, -2],
+  "support": {
+    "type": "curved-slab", "sizeCm": [10, 0.2, 30],
+    "centerCm": [0, -2, 0], "mu511CmInv": 0.09,
+    "sagittaCm": 0.5, "segmentCount": 49
+  }
+}
+```
+
+One optional axis-aligned effective hardware support can accompany an explicitly placed map. For a `box` omit `sagittaCm` and `segmentCount`. For a `curved-slab` the sagitta must be nonnegative and less than half the width. Use 8 to 256 segments. The engine checks each segment against the full map bounds, including air. Resolve overlaps in a combined voxel map before export.
+
+The primary projector samples the original map and the support on the existing padded attenuation grid. Singles integrate the voxel paths and the support segments directly. #4 object scatter uses the native material labels only. Hardware attenuation at 511 keV supplies no elemental composition or scatter model. The full voxel map must fit the native field of view for #4.
+
 ## Transport archive
 
 `python3 -m miphys.bundle ARCHIVE.zip DIRECTORY` verifies the `miphys-hd-experiment-v1` inventory, SHA-256 values, relative references, isotope catalog and decay-integrated exposure. Use it for trusted exports. Checksums detect changes but do not authenticate the author. Extraction creates a fresh directory and never overwrites an existing one. Use `acquisition.py --check` for scientific and layout validation.
@@ -98,7 +122,7 @@ Use `schema` equal to `miphys-source-v1`. Supply the entire emitting volume, inc
 | `activitySha256` | Optional SHA-256 of the complete external NPY file including its header. |
 | `normalization` | Optional `total-activity` or `voxel-activity`. The array is already normalized. |
 | `fullSourceActivityBq`, `rasterActivityBq` | Supply both totals or neither. The raster integral must match the stated activity. Singles and randoms require complete source coverage. |
-| `attenuation` | Optional object with `units` equal to `cm^-1` and `values` on the same grid, using the same array conventions. Use nonnegative 511 keV attenuation coefficients. The runtime stages a little-endian float32 map of up to 67,108,864 voxels. The file interface uses On-the-fly for #3. |
+| `attenuation` | Optional object with `units` equal to `cm^-1` and `values` using the same array conventions. An independent placement can be supplied as described in [attenuation geometry](#attenuation-geometry). Use nonnegative 511 keV attenuation coefficients. The runtime stages a little-endian float32 map of up to 67,108,864 voxels. The file interface uses On-the-fly for #3. |
 
 For axis length L and N voxels, spacing is L/N. The first voxel center is at center − (N−1) × spacing / 2. Scan-start activity in Bq equals the sum of voxel concentrations times the volume of one voxel in mm³. Use a single numeric NumPy array per file. Pickles and archives are rejected.
 

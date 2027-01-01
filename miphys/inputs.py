@@ -276,11 +276,51 @@ def _placement(doc):
     return dict(grid=grid, fovMm=fov, nativeSliceMm=fov[2]/grid[2], centerMm=center)
 
 
+def _support(spec):
+    """Resolve a portable support into the existing analytic geometry contract."""
+    _keys(spec, 'support', ['type', 'sizeCm', 'centerCm', 'mu511CmInv'], ['sagittaCm', 'segmentCount'])
+    kind, mu = spec['type'], spec['mu511CmInv']
+    size = _vector(spec['sizeCm'], 3, 'support sizeCm')
+    center = _vector(spec['centerCm'], 3, 'support centerCm')
+    if kind not in ('box', 'curved-slab') or min(size) <= 0 or not _number(mu) or mu < 0:
+        raise ValueError('Invalid support geometry or 511 keV coefficient')
+    g = dict(type=kind, sizeCm=dict(zip('xyz', size)))
+    if kind == 'curved-slab':
+        sag, n = spec.get('sagittaCm'), spec.get('segmentCount')
+        if not _number(sag) or not 0 <= sag < size[0]/2 or type(n) is not int or not 8 <= n <= 256:
+            raise ValueError('Invalid curved support sagitta or segment count')
+        g.update(sagittaCm=sag, segmentCount=n)
+    elif 'sagittaCm' in spec or 'segmentCount' in spec:
+        raise ValueError('Only curved supports have a sagitta or segment count')
+    return dict(roles=['support', 'attenuator'], geometry=g,
+                transform=dict(translationCm=dict(zip('xyz', center))),
+                material=dict(kind='effective-hardware', mu511CmInv=mu))
+
+
 def _attenuation(spec, path, grid):
-    _keys(spec, 'attenuation', ['units', 'values'], ['sha256'])
-    if spec['units'] != 'cm^-1' or math.prod(grid) > 67108864:
+    """Keep the original attenuation samples and their own scanner-space transform."""
+    _keys(spec, 'attenuation', ['units', 'values'], ['sha256', 'dims', 'affineMm', 'support'])
+    if ('dims' in spec) != ('affineMm' in spec):
+        raise ValueError('Specify attenuation dims and affineMm together')
+    dims = _vector(spec.get('dims', grid), 3, 'attenuation dims')
+    if (spec['units'] != 'cm^-1' or any(type(n) is not int or n < 1 for n in dims)
+            or math.prod(dims) > 67108864):
         raise ValueError('Expected a cm^-1 attenuation map of at most 67108864 voxels')
-    return _volume(spec['values'], path, grid, 'attenuation', _checksum(spec, 'sha256'))
+    result = {}
+    if 'affineMm' in spec:
+        affine = _vector(spec['affineMm'], 12, 'attenuation affineMm')
+        matrix = np.asarray(affine, dtype=float).reshape(3, 4)[:, :3]
+        with np.errstate(over='ignore', invalid='ignore'):
+            det = np.linalg.det(matrix)
+        if not math.isfinite(det) or abs(det) < 1e-12:
+            raise ValueError('Singular or invalid attenuation affine')
+        result['attenuationGeometry'] = dict(dims=dims, affineMm=affine)
+    if 'support' in spec:
+        if 'affineMm' not in spec:
+            raise ValueError('An attenuation support requires explicit map dimensions and affineMm')
+        result['attenuationSupport'] = _support(spec['support'])
+    result['attenuation'] = _volume(spec['values'], path, dims, 'attenuation', _checksum(spec, 'sha256'))
+    return result
 
 
 def scene(path):
@@ -293,8 +333,8 @@ def scene(path):
         raise ValueError('Expected a scene provenance object')
     placement = _placement(doc)
     spec = doc['attenuation']
-    mu = _attenuation(spec, path, placement['grid']) if spec is not None else None
-    return dict(**placement, materialField=doc.get("materialField"), attenuation=mu, sceneSha256=doc['sceneSha256'])
+    mu = _attenuation(spec, path, placement['grid']) if spec is not None else dict(attenuation=None)
+    return dict(**placement, materialField=doc.get("materialField"), **mu, sceneSha256=doc['sceneSha256'])
 
 
 def source(path, *, scene_path=None):
@@ -321,7 +361,7 @@ def source(path, *, scene_path=None):
                 raise ValueError(f'Scene and source disagree on {key}')
         out.update(resolved)
     elif 'attenuation' in doc:
-        out['attenuation'] = _attenuation(doc['attenuation'], path, placement['grid'])
+        out.update(_attenuation(doc['attenuation'], path, placement['grid']))
     iso = doc['isotope']
     if not isinstance(iso, str) or iso not in _parse(CATALOG.read_bytes())['isotopes']:
         raise ValueError('Unknown count isotope')
@@ -348,23 +388,43 @@ def source(path, *, scene_path=None):
     return dict(out, activity=activity, isotope=iso)
 
 
-def freeze_attenuation(source, folder):
-    """Stage a single native-grid #3 map with an explicit voxel-center affine."""
-    from miphys_voxel_attenuation_v68 import metadata
+def support_shapes(experiment):
+    """Use the same box decomposition for singles and the primary projector."""
+    from cached_effects import attenuation_shapes
+    return [{k: v for k, v in s.items() if k != 'id'}
+            for s in attenuation_shapes(experiment, skip_voxel=True)]
+
+
+def attenuation_descriptor(source, folder):
+    """Validate #3 without writing files. Legacy inputs inherit the emission grid."""
+    from miphys_voxel_attenuation_v68 import metadata, validate_additional_shapes
 
     path = Path(folder).resolve() / 'attenuation.f32'
     mu = source['attenuation']
     if mu is None:
         raise ValueError('Missing source attenuation map')
-    step = np.asarray(source['fovMm']) / source['grid']
-    first = np.asarray(source['centerMm']) - (np.asarray(source['grid']) - 1)*step/2
-    affine = np.column_stack((np.diag(step), first))
+    placement = source.get('attenuationGeometry')
+    if placement is None:
+        step = np.asarray(source['fovMm']) / source['grid']
+        first = np.asarray(source['centerMm']) - (np.asarray(source['grid']) - 1)*step/2
+        placement = dict(dims=source['grid'], affineMm=np.column_stack((np.diag(step), first)).ravel().tolist())
+    if mu.shape != tuple(reversed(placement['dims'])):
+        raise ValueError('Attenuation dimensions differ from the payload')
     frozen = dict(contract='miphys-voxel-mu-v68', units='cm^-1', dtype='float32-le',
-                  path=str(path), dims=source['grid'], affineMm=affine.ravel().tolist(),
-                  sha256=hashlib.sha256(mu).hexdigest())
+                  path=str(path), **placement, sha256=hashlib.sha256(mu).hexdigest())
     metadata(frozen)
-    with path.open('xb') as stream:
-        stream.write(memoryview(mu).cast('B'))
+    if 'attenuationSupport' in source:
+        shapes = support_shapes(dict(scene=dict(objects=[source['attenuationSupport']])))
+        frozen.update(additionalShapes=shapes, composition='disjoint-map-and-analytic-v292')
+        validate_additional_shapes(frozen)
+    return frozen
+
+
+def freeze_attenuation(source, folder):
+    """Store the original X-fastest samples once for acquisition and replay."""
+    frozen = attenuation_descriptor(source, folder)
+    with Path(frozen['path']).open('xb') as stream:
+        stream.write(memoryview(source['attenuation']).cast('B'))
     return frozen
 
 

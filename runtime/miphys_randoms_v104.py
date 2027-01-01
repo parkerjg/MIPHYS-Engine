@@ -94,17 +94,13 @@ def photon_rates(points,activity,detector,normal,size,yield_,transmission=None,e
         total+=float(w@prob)
     return 2*yield_*total
 
-def directional_singles(table,points,activity,yield_,transmission,progress,finite,*,centered_qc=False,matched_9x9=False):
-    """Integrate absolute solid angle for each entrance sub-aperture and transport its photons."""
+def _singles_terms(table,points,activity,yield_,transmission,finite,restrict,lo,hi):
+    """Emit incident and migrated contributions in entrance and aperture order."""
     c=table.c;size=np.asarray(c['crystalSizeMm']);parts=table.grid*(2 if finite else 1)
     tile=size[:2]/parts
     offsets=((np.arange(parts)+.5)/parts-.5)[:,None]*size[:2]
-    incident=np.zeros(len(c['ids']));measured=np.zeros_like(incident)
-    # For the centered cylindrical QC source, integrate in each face's local
-    # frame. The scanner repeats the same geometry and unit response on each
-    # rotated face. Physical crystal efficiencies are applied after this sum.
-    total = table.nt*table.nz if centered_qc else len(incident)
-    for i,centre in enumerate(c['centers'][:total]):
+    for i in range(lo,hi):
+        centre=c['centers'][i]
         normal=c['boreNormals'][c['blocks'][i]];tangent=np.array([-normal[1],normal[0],0.])
         entrance=centre-normal*size[2]/2
         for du in offsets[:,0]:
@@ -116,20 +112,78 @@ def directional_singles(table,points,activity,yield_,transmission,progress,finit
                     if transmission is not None:mass*=transmission(p,np.broadcast_to(endpoint,p.shape))
                     active=mass>0
                     if not np.any(active):continue
-                    mass=mass[active];delta=delta[active];incident[i]+=mass.sum()
+                    mass=mass[active];delta=delta[active];yield i,mass.sum()
                     direction=delta/np.linalg.norm(delta,axis=1)[:,None]
                     for dest,prob in table.columns(i,direction,[du,dv]).items():
-                        if centered_qc or matched_9x9:
+                        if restrict:
                             dt=(dest//table.nz-i//table.nz)%(table.nf*table.nt)
                             if min(dt,table.nf*table.nt-dt)>4 or abs(dest%table.nz-i%table.nz)>4:
                                 continue
-                        measured[dest]+=mass@prob
-        if i%8==0 or i+1==total:progress(dict(stage='Uniform-source normalization' if centered_qc else 'Directional singles at crystal entrance',detectorsDone=i+1,detectorsTotal=total,updatedAt=time.time()))
+                        yield len(c['ids'])+dest,mass@prob
+
+def directional_singles(table,points,activity,yield_,transmission,progress,finite,*,centered_qc=False,matched_9x9=False,world=None):
+    """Integrate absolute solid angle for each entrance sub-aperture and transport its photons."""
+    n=len(table.c['ids'])
+    sums=np.zeros(2*n)
+    incident,measured=sums[:n],sums[n:]
+    total=table.nt*table.nz if centered_qc else n
+
+    def terms(lo,hi):
+        return _singles_terms(table,points,activity,yield_,transmission,finite,
+                              centered_qc or matched_9x9,lo,hi)
+
+    def report(done):
+        progress(dict(stage='Uniform-source normalization' if centered_qc else 'Directional singles at crystal entrance',
+                      detectorsDone=done,detectorsTotal=total,updatedAt=time.time()))
+
+    if world is None:
+        for i in range(total):
+            for index,value in terms(i,i+1):
+                sums[index]+=value
+            if i%8==0 or i+1==total:report(i+1)
+    else:
+        from ab6_scatter import _ordered
+        # Each worker sends one detector's FP64 addends at a time. A rank sum
+        # would change the addition order for overlapping 9x9 neighbourhoods.
+        dtype=np.dtype([('index','<i8'),('value','<f8')])
+        def produce(i):
+            return np.fromiter(terms(i,i+1),dtype=dtype).tobytes()
+        for i,raw in _ordered(world,total,produce):
+            entries=np.frombuffer(raw,dtype=dtype)
+            np.add.at(sums,entries['index'],entries['value'])
+            if i%8==0 or i+1==total:report(i+1)
+        if world.rank:return
     if centered_qc:
         incident=np.tile(incident[:total],table.nf)
         measured=np.tile(measured.reshape(table.nf,total).sum(axis=0),table.nf)
     if measured.sum()>incident.sum()*(1+2e-12):raise ValueError('Directional singles create probability')
     return incident,measured
+
+def mpi_singles(w,root,*,table=None,points=None,weights=None,yield_=None,
+                transmission=None,progress=None,finite=None):
+    """Distribute the attenuated directional quadrature inside the acquisition."""
+    from ram_scanner import fan,immutable,share
+    from miphys_voxel_attenuation_v68 import VoxelTransmission
+    from miphys_directional_detector_v111 import Table
+    from miphys_empirical_detector_v109 import descriptor
+    from miphys_siddon_part1 import scanner
+    finite=share(w,finite)
+    coords=fan(w,None if w.rank else np.ascontiguousarray(points,dtype='<f8'))
+    mass=fan(w,None if w.rank else np.ascontiguousarray(weights,dtype='<f8'))
+    raw=fan(w,None if w.rank else transmission.data)
+    if w.rank:
+        # The scanner and model are already present from MPI setup. Workers
+        # never open the acquisition request, the source or the attenuation file.
+        q=json.loads(immutable[Path(root)/'request.json'])
+        table=Table(descriptor(q),scanner(q['experiment']))
+        yield_=q['countStatisticsModel']['nuclearData']['positronYield']
+        points=np.frombuffer(coords,'<f8').reshape(-1,3)
+        weights=np.frombuffer(mass,'<f8')
+        transmission=VoxelTransmission(None,q['attenuationMap'],in_memory=True,buffer=raw)
+    else:
+        print(f"Attenuated directional singles on {w.size} MPI ranks for {len(table.c['ids'])} detectors",flush=True)
+    return directional_singles(table,points,weights,yield_,transmission,progress,finite,matched_9x9=True,world=w)
+
 
 def scanner_normalization(root,s):
     import base64, gzip
@@ -180,7 +234,7 @@ def scanner_normalization(root,s):
 
 @progress_io.stage('Singles and randoms')
 @arrays.transaction
-def acquisition(root,s,op,progress=lambda p:None,*,background_only=False):
+def acquisition(root,s,op,progress=lambda p:None,*,background_only=False,world=None):
     # In a matrix-free AB6 job, the primary projection is performed exactly once,
     # in acquire.py. The one-photon singles model is independent of that result.
     standalone = bool(background_only and s.get('fileContract'))
@@ -237,8 +291,13 @@ def acquisition(root,s,op,progress=lambda p:None,*,background_only=False):
         if matched and (m.get('mode')!='directional-v111' or
                         any(not np.array_equal(g,np.arange(i*len(g),(i+1)*len(g))) for i,g in enumerate(response.groups))):
             raise ValueError('Matched randoms require canonical directional detector channels')
-        incident,singles=directional_singles(Table(m,c),points,weights,yield_,transmission,progress,
-            cfg['detectorGeometry']=='finite-face-gauss2',matched_9x9=matched)
+        finite=cfg['detectorGeometry']=='finite-face-gauss2'
+        if world is not None:
+            incident,singles=mpi_singles(world,root,table=Table(m,c),points=points,weights=weights,
+                yield_=yield_,transmission=transmission,progress=progress,finite=finite)
+        else:
+            incident,singles=directional_singles(Table(m,c),points,weights,yield_,transmission,progress,
+                finite,matched_9x9=matched)
         if crystal:
             from miphys_crystals_v107 import mc_weights
             if s.get('crystalCalibration'):reference=singles

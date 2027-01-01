@@ -1,4 +1,4 @@
-# HD I/O audit for Engine v0.8
+# HD I/O audit for Engine v0.8.1
 
 The [inventory](hd-io.csv) covers the 171 runtime entries and the Python drivers and modules. Regenerate it with `python3 tests/inventory_hd_io.py > docs/hd-io.csv`. A static call site may use a RAM buffer. The inventory does not measure Lustre wait time or actual I/O.
 
@@ -6,7 +6,7 @@ New standalone acquisitions pack TOF planes and bit-packed pre-PSF support into 
 
 ## Standalone file mode
 
-The coordinator reads the activity into FP64 memory once. It supplies the same array to singles preparation and the forward operator. The acquisition records its digest without persisting the emission raster. Directional tables and common manifests travel through MPI. On-the-fly rank diagnostics go into a single JSON file. The array store packs face blocks into one sequential, indexed stream per readout. Each reconstruction validates index and data checksums, and can reread the stream. The randoms background has its own packed inventory.
+The coordinator reads the activity into FP64 memory once. It supplies the same array to singles preparation and the forward operator. The acquisition records its digest without persisting the emission raster. Directional tables and common manifests travel through MPI. On-the-fly rank diagnostics go into a single JSON file. The array store packs face blocks into one sequential, indexed stream per readout. Each reconstruction validates index and data checksums, and can reread the stream. The randoms background has its own packed inventory. With #3 and directional #12, the coordinator broadcasts the original attenuation samples and singles source points from RAM. Workers reuse the staged scanner descriptors and send ordered contributions by MPI. This creates no per-detector files.
 
 Temporary setup, native compilation, geometry metadata, any supplied attenuation map, results, timings and optional traces still involve file I/O. For stored projection, the existing V2 coefficient tree remains a dependency. See [saved geometry verification](stored.md) for its extra I/O and limits. The file-based changes leave prepared-stage readout storage compatible with prior versions.
 

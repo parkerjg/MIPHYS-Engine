@@ -13,9 +13,9 @@ An execution record uses byte counts in `memory.budgetBytes`, `memory.peakBytes`
 Both BR200 scripts accept `--check --layout NODES RANKS_PER_NODE GIB_PER_NODE` before the usual inputs. Without the option, both check 16 × 48 with 240 GiB per node. Check the proposed allocation first and pass the corresponding options to `sbatch` only when ready to submit. During execution, the scripts use the allocation reported by Slurm.
 
 ```bash
-bash examples/br200-hd.sbatch --check --layout 16 4 240 ../miphys-experiment.zip
+bash examples/br200-hd.sbatch --check --layout 16 4 240 ../miphys-experiment-0.8.1.zip
 # If this is the intended allocation and the check passed
-sbatch -A r01073 --nodes=16 --ntasks-per-node=4 --mem=240G examples/br200-hd.sbatch ../miphys-experiment.zip
+sbatch -A r01073 --nodes=16 --ntasks-per-node=4 --mem=240G examples/br200-hd.sbatch ../miphys-experiment-0.8.1.zip
 ```
 
 For example, a local planning test with 60,800 detectors, a 128 × 128 × 263 grid, #8, #9, #12, 41 finite timing bins and two **marginal** reconstructions estimated 869.26 GiB per node at 16 × 48. At 16 × 4 the estimate fell to 209.73 GiB. These are preflight estimates, with a separate check after MPI pair generation. They do not measure execution time. Timed reconstruction has its own memory requirement. Do not silently change bin count, detector models or correction choices to fit a job.
