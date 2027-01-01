@@ -1,0 +1,17 @@
+{
+  "schema": "miphys-effects-v1",
+  "effects": [
+    {"id":1, "acquisition":"positronRange", "correction":"positronRange", "domain":"source"},
+    {"id":2, "acquisition":"nonCollinearity", "correction":"nonCollinearity", "domain":"source"},
+    {"id":3, "acquisition":"attenuation", "correction":"attenuation", "domain":"projection"},
+    {"id":4, "acquisition":"scatter", "correction":"scatter", "domain":"background", "requires":["attenuation"]},
+    {"id":5, "acquisition":"energyEfficiency", "correction":"energyEfficiency", "domain":"detector", "excludes":["empiricalDetector"]},
+    {"id":6, "acquisition":"detectorPsf", "correction":"detectorPsf", "domain":"detector", "excludes":["empiricalDetector"]},
+    {"id":7, "acquisition":"countStatistics", "correction":null, "domain":"measurement"},
+    {"id":8, "acquisition":"randoms", "correction":"randoms", "domain":"background", "requires":["countStatistics"]},
+    {"id":9, "acquisition":"rateEffects", "correction":"rateEffects", "domain":"electronics", "requires":["countStatistics"]},
+    {"id":10, "acquisition":"tof", "correction":"tof", "domain":"measurement", "requires":["countStatistics"]},
+    {"id":11, "acquisition":"crystalVariation", "correction":"crystalNormalization", "domain":"detector"},
+    {"id":12, "acquisition":"empiricalDetector", "correction":"empiricalDetector", "domain":"detector"}
+  ]
+}

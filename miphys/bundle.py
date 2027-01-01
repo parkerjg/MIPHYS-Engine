@@ -15,7 +15,7 @@ _MIB = 1024 * 1024
 
 
 def _inventory(doc):
-    if (doc.get('schema') != 'miphys-hd-experiment-v1' or doc.get('engineVersion') not in ('0.6', __version__)
+    if (doc.get('schema') != 'miphys-hd-experiment-v1' or doc.get('engineVersion') not in ('0.6', '0.7', __version__)
             or doc.get('strategy') != 'onfly' or any(doc.get(k) != v for k, v in _DOCS.items())):
         raise ValueError('Expected a compatible HD onfly experiment')
     recipes = doc.get('reconstructions')
@@ -25,7 +25,7 @@ def _inventory(doc):
     files = doc.get('files')
     required = {*_DOCS.values(), *recipes, 'activity.npy'}
     if (not isinstance(files, dict) or not required <= files.keys()
-            or files.keys() - required - {'directional.json', 'attenuation.npy'}):
+            or files.keys() - required - {'directional.json', 'attenuation.npy', 'materials.u16', 'detector-efficiency.json'}):
         raise ValueError('Unexpected experiment file inventory')
     if doc.get('isotopeCatalogSha256') != hashlib.sha256(_CATALOG.read_bytes()).hexdigest():
         raise ValueError('The export and engine use different isotope catalogs')
@@ -47,6 +47,16 @@ def _references(folder, doc):
             raise ValueError('Calibration reference mismatch')
     elif 'calibration' in scanner or settings.get('empiricalDetector') is not False:
         raise ValueError('Missing directional calibration')
+    field = scene.get('materialField')
+    if 'materials.u16' in files or 'materialField' in scene:
+        if (not isinstance(field, dict) or field.get('labels') != 'materials.u16'
+                or 'materials.u16' not in files or field.get('sha256') != files['materials.u16']):
+            raise ValueError('Material field reference mismatch')
+    energy = settings.get('energyEfficiency', False)
+    if energy is not False or 'detector-efficiency.json' in files:
+        if (not isinstance(energy, dict) or energy.get('path') != 'detector-efficiency.json'
+                or 'detector-efficiency.json' not in files or energy.get('sha256') != files['detector-efficiency.json']):
+            raise ValueError('Detector spectrum reference mismatch')
     mu = scene.get('attenuation')
     if 'attenuation.npy' in files:
         if (settings.get('attenuation') is not True or not isinstance(mu, dict)
@@ -75,11 +85,12 @@ def unpack(archive, destination):
     try:
         with ZipFile(archive) as z:
             infos = z.infolist()
-            if len(infos) > 25 or len(set(z.namelist())) != len(infos) or 'experiment.json' not in z.namelist():
+            if len(infos) > 27 or len(set(z.namelist())) != len(infos) or 'experiment.json' not in z.namelist():
                 raise ValueError('Missing manifest, duplicate or extra experiment members')
             for m in infos:
                 limit = {'directional.json': 128 * _MIB, 'activity.npy': 256 * _MIB + 1024,
-                         'attenuation.npy': 256 * _MIB + 1024}.get(m.filename, 2 * _MIB)
+                         'attenuation.npy': 256 * _MIB + 1024, 'materials.u16': 128 * _MIB,
+                         'scanner.json': 32 * _MIB, 'detector-efficiency.json': 128 * _MIB}.get(m.filename, 2 * _MIB)
                 if (m.compress_type not in (ZIP_STORED, ZIP_DEFLATED) or m.flag_bits & 1
                         or not 0 < m.file_size <= limit or m.filename != m.orig_filename):
                     raise ValueError('Invalid archive member')

@@ -48,7 +48,7 @@ def plan(folders, scanning, input_path, runtime_sha):
         stages.append(dict(folder=str(folder), **{k: sha(p) for k, p in files.items()}))
     q = read(acq / "request.json")
     if q.get("kind") != "acquisition" or q.get("mcAbsolute") or q.get("mcExperiment"):
-        raise ValueError("v0.7 accepts only discrete HD acquisitions")
+        raise ValueError("v0.8 accepts only discrete HD acquisitions")
     if q.get('mergedProjectorV286',{}).get('onFlyPairs') and initial['mode'] != 'onfly':
         raise ValueError("A pair-only acquisition requires On-the-fly")
     if scanning:
@@ -70,13 +70,14 @@ def plan(folders, scanning, input_path, runtime_sha):
     if not scanning and q.get("inlineAb6Version") and not sealed:
         raise ValueError("Missing acquisition measurement seal")
     config = dict(stages=stages, acquire=scanning, generate=scanning, runtime=runtime_sha,
-                  strategy=initial["mode"], background=bool(scanning and q.get("ramPlan") and q.get("matchedRandomsVersion")), inlineSource=scanning or sealed)
+                  strategy=initial["mode"], background=bool(scanning and any(q.get("acquisitionPhysics", {}).get(k)
+                      for k in ("scatter", "randoms", "rateEffects"))), inlineSource=scanning or sealed)
     config["batchId"] = hashlib.sha256(json.dumps(config, sort_keys=True).encode()).hexdigest()
     return config, initial, measurement
 
 
 def main(scanning):
-    p = argparse.ArgumentParser(description="MIPHYS v0.7 HD " +
+    p = argparse.ArgumentParser(description="MIPHYS v0.8 HD " +
                                 ("acquisition, with optional inline OSEM" if scanning else "OSEM reconstruction"))
     p.allow_abbrev = False
     p.add_argument("stage", nargs="?", type=Path, help="Legacy prepared AB6 stage directory")

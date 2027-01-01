@@ -25,6 +25,7 @@ def checked(folder,name,hashes,shape,dtype,mapped=False):
     path=folder/(name+'.npy')
     if rt.digest(path)!=hashes[name]:
         raise ValueError('Electronics file changed: '+name)
+    mapped = mapped and np.prod(shape)*dtype.itemsize > rt.RAM_TABLE_BYTES
     array=np.load(path,mmap_mode='r' if mapped else None,allow_pickle=False)
     if array.shape!=shape or array.dtype!=dtype or not array.flags.c_contiguous:
         raise ValueError('Invalid electronics table layout: '+name)
@@ -100,18 +101,22 @@ class Tables:
 
 
 def sensitivity_tables(w, st, readout, tables):
-    # Each compute node shares read-only pages among its ranks during setup.
-    # Only rank zero retains primary factors in process memory during OSEM.
-    if not w.rank:
-        info=dict(file=str(tables.folder/'primary.npy'),local=tables.local.tolist(),width=tables.width)
-        msg=json.dumps(info).encode()
-        for rank in range(1,w.size):
-            w.tell(msg,rank)
-        return tables.primary,tables.local,tables.width
-    info=json.loads(w.hear(0).tobytes())
+    # Fan out compact tables from rank zero. For crystal-level tables larger
+    # than the bounded MPI copies, keep the existing shared read-only mapping.
+    from ram_scanner import share, fan
+    info = share(w, None if w.rank else dict(file=str(tables.folder/'primary.npy'),
+                 local=tables.local.tolist(), width=tables.width,
+                 compact=tables.primary.nbytes <= rt.RAM_TABLE_BYTES))
     local=np.asarray(info['local'],dtype='<i4')
-    table=np.load(Path(info['file']),mmap_mode='r',allow_pickle=False)
     nf=st['n']//len(local);width=info['width']
-    if table.shape!=(nf*(nf-1)//2,width,width) or table.dtype!=np.dtype('<f8') or not table.flags.c_contiguous:
+    shape=(nf*(nf-1)//2,width,width)
+    if info['compact']:
+        raw=fan(w,None if w.rank else tables.primary)
+        table=np.frombuffer(raw,dtype='<f8').reshape(shape)
+    elif w.rank:
+        table=np.load(Path(info['file']),mmap_mode='r',allow_pickle=False)
+    else:
+        table=tables.primary
+    if table.shape!=shape or table.dtype!=np.dtype('<f8') or not table.flags.c_contiguous:
         raise ValueError('Invalid shared primary survival table')
     return table,local,width

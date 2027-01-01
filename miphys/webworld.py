@@ -83,8 +83,8 @@ def existing(data, args):
     flags = q['acquisitionPhysics']
     if q.get('crystalCalibration'):
         raise ValueError('A crystal calibration run cannot be used as an HD experiment')
-    unsupported = [k for k, v in flags.items() if v and k not in
-                   ('attenuation', 'countStatistics', 'randoms', 'empiricalDetector')]
+    from .effects import ACQUISITION
+    unsupported = [k for k, v in flags.items() if v and k not in ACQUISITION]
     if unsupported:
         raise ValueError('WEBWORLD acquisition uses unsupported effects: '+', '.join(unsupported))
     if (q.get('compactPipelineVersion') != 301 or q.get('response') != 'geometric-density-v1'

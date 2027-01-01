@@ -157,7 +157,7 @@ class RankStore:
             enabled=measured_mask(self.st)
             if (enabled is not None or rate is not None) and self.st['r']['corrections'].get('detectorPsf'):
                 from geometric_detector import face_response
-                psf=face_response(self.st)
+                psf=self.st.get('detectorFacePsf') or face_response(self.st)
         for i in range(len(self.spans)):
             print('Rank {} setup group {}/{} LORs {}'.format(rank,i+1,len(self.spans),self.spans[i]),flush=True)
             op=self.load(i)

@@ -4,7 +4,7 @@ import os
 import subprocess
 import sys
 
-__version__ = '0.7'
+__version__ = '0.8'
 ROOT = Path(__file__).resolve().parents[1]
 
 

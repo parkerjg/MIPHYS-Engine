@@ -1,10 +1,10 @@
 # On-the-fly HD on a native scanner grid
 
-Use the two-stage example in the [README](../README.md). The CLI also accepts a prepared acquisition followed by one or more reconstruction stages in one allocation. Choose `onfly` when preparing every stage for that allocation.
+Use the file-based example in the [README](../README.md). The CLI also accepts a prepared acquisition followed by one or more reconstruction stages in one allocation. Choose `onfly` when preparing every stage for that allocation.
 
 ## MPI setup in v0.4
 
-Use the new WEBWORLD On-the-fly option or a staged acquisition with a frozen `ramPlan`. The server reviews a recipe and submits one MPI batch. The first pass counts pairs and produces ordered chunk digests. A second pass constructs only the chunks intersecting each rank's equal share of incident rows. Each rank checks those bytes against the inventory. Later inline stages reuse them. A separate ReQon run regenerates its own share against the saved inventory and loads the verified detector calibration. Preserve the acquisition directory, including its ram-scanner directory, background, measurement and any frozen attenuation map. See [the audit](hd-io.md).
+Use the WEBWORLD On-the-fly option or a staged acquisition with a frozen `ramPlan`. The server reviews a recipe and submits one MPI batch. The first pass counts pairs and produces ordered chunk digests. A second pass constructs only the chunks intersecting each rank's equal share of incident rows. Each rank checks those bytes against the inventory. Later inline stages reuse them. A separate ReQon run regenerates its own share against the saved inventory and loads the verified detector calibration. Preserve the acquisition directory, including its ram-scanner directory, background, measurement and any frozen attenuation map. See [the audit](hd-io.md).
 
 ## Shared numerical model
 
@@ -22,7 +22,7 @@ The coordinator checks the actual pair files before projection. With the origina
 
 The matrix-free path supports geometric response and calibrated directional #12, optional #8 randoms and straight-ray #3 attenuation. The compact response is built from the frozen calibration. The MPI path traces the frozen map once per allocation and retains FP64 transmission in rank memory. File-backed plans save a transmission per incident pair. This costs an additional eight bytes per pair plus preparation time and metadata. Its measurements and factors are bound to that acquisition. ReQon can switch corrections within the capabilities of the measured data.
 
-The new preparation path excludes TOF, object scatter, rate effects, full angular non-collinearity and detector-specific crystal calibration. Use the existing supported workflow for those studies. This release covers HD only.
+The original v0.4 web submitter has a narrower feature set. In the standalone Engine v0.8, see [all twelve effects](effects.md) for source models, detector choices, scatter, timing, rate effects and crystal normalization. The on-the-fly path uses the Gaussian family for non-collinearity. Full-angular replay requires the original saved angular weights.
 
 ## Verification
 

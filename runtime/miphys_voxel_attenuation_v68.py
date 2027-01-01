@@ -58,10 +58,16 @@ def validate_additional_shapes(m):
    raise ValueError('Separate material intersects the mu-map bounds; provide a resolved combined map to avoid double counting. No material was omitted.')
 
 class VoxelTransmission:
- def __init__(self,path,m):
+ def __init__(self,path,m,*,in_memory=False):
   self.additional_shapes=m.get('additionalShapes',[]);validate_additional_shapes(m)
   self.dims,self.affine=metadata(m);self.inverse=np.linalg.inv(self.affine[:,:3])
-  self.data=np.memmap(path,dtype='<f4',mode='r',shape=(int(np.prod(self.dims)),))
+  if in_memory:
+   self.data=np.fromfile(path,dtype='<f4')
+   if (self.data.size!=np.prod(self.dims) or hashlib.sha256(self.data).hexdigest()!=m['sha256']
+       or not np.isfinite(self.data).all() or np.any(self.data<0)):
+    raise ValueError('Invalid native attenuation map for singles')
+  else:
+   self.data=np.memmap(path,dtype='<f4',mode='r',shape=(int(np.prod(self.dims)),))
  def __call__(self,a,b):
   from miphys_siddon_part1 import chords
   a=np.asarray(a,dtype=float);b=np.asarray(b,dtype=float)

@@ -183,17 +183,23 @@ def scanner_normalization(root,s):
 def acquisition(root,s,op,progress=lambda p:None,*,background_only=False):
     # In a matrix-free AB6 job, the primary projection is performed exactly once,
     # in acquire.py. The one-photon singles model is independent of that result.
-    if background_only and (s.get('kind')!='acquisition' or s.get('matchedRandomsVersion')!=1
+    standalone = bool(background_only and s.get('fileContract'))
+    randoms = s['acquisitionPhysics'].get('randoms') and s.get('matchedRandomsVersion') == 1
+    rates = standalone and s['acquisitionPhysics'].get('rateEffects') and s.get('matchedRateVersion') == 1
+    if background_only and (s.get('kind') != 'acquisition' or not (randoms or rates)
             or op.manifest.get('contract') not in ('miphys-otf-pair-plan-v1','miphys-merged-angular-projector-v2')
-            or not s['acquisitionPhysics'].get('randoms') or s.get('scatterModel')
-            or s.get('rateEffectsModel') or s.get('crystalCalibration')):
-        raise ValueError('Expected a matched AB6 randoms request without scatter or rate effects')
+            or (not standalone and (s.get('scatterModel') or s.get('rateEffectsModel')))
+            or s.get('crystalCalibration')):
+        raise ValueError('Expected a matched AB6 singles request')
     root=Path(root);k=validate(s);d=s['randomsModel'];opt=d['settings'];cfg=op.manifest['configuration']
     if cfg.get('endpointPsf'): raise ValueError('Singles requires a projector without embedded endpoint PSF')
     (root/'randoms-report.json').unlink(missing_ok=True)
     from miphys_siddon_part1 import scanner
     from miphys_energy_efficiency_v95 import operator as efficiency_operator
-    exp=root/'experiment-randoms.json';atomic(exp,s['experiment']);c=scanner(exp)
+    if standalone:
+        c=scanner(s['experiment'])
+    else:
+        exp=root/'experiment-randoms.json';atomic(exp,s['experiment']);c=scanner(exp)
     response=psf.Response.load(op.root,response_model(s))
     if c['ids']!=response.ids or not np.allclose(c['centers'],response.centres,rtol=0,atol=1e-8):
         raise ValueError('Singles scanner differs from saved projector')
@@ -201,12 +207,12 @@ def acquisition(root,s,op,progress=lambda p:None,*,background_only=False):
     # Acollinearity changes pair correlation, not the isotropic photon marginal.
     # Do NOT use the Gaussian image-surrogate photon-source.npy for singles.
     source=root/('annihilation-source.npy' if s.get('positronRangeModel') else 'truth.npy')
-    if s.get('nativeActivitySha256'):
+    if s.get('nativeActivitySha256') and not s.get('positronRangeModel'):
         from ram_scanner import activity
         density=activity(s)
         source_sha=s['nativeActivitySha256']
     else:
-        density=arrays.load(source,mmap_mode=None if s.get('ramPlan') else 'r')
+        density=arrays.load(source,mmap_mode=None if standalone or s.get('ramPlan') else 'r')
         source_sha=psf.digest(source)
     points,weights=source_nodes(density,cfg,opt['sourceGrid'])
     del density
@@ -215,7 +221,8 @@ def acquisition(root,s,op,progress=lambda p:None,*,background_only=False):
     if s.get('acquisitionPhysics',{}).get('attenuation'):
         if s.get('attenuationMap'):
             from miphys_voxel_attenuation_v68 import prepare,VoxelTransmission
-            transmission=VoxelTransmission(prepare(op.root,s['attenuationMap']),s['attenuationMap'])
+            mu=s['attenuationMap']
+            transmission=VoxelTransmission(mu['path'] if standalone else prepare(op.root,mu),mu,in_memory=standalone)
         else:
             from cached_effects import attenuation_shapes,transmission as analytic
             shapes=attenuation_shapes(s['experiment']);transmission=lambda a,b:analytic(a,b,shapes)
@@ -268,13 +275,22 @@ def acquisition(root,s,op,progress=lambda p:None,*,background_only=False):
             for idx,matrix in zip(response.groups,response.matrices): singles[idx]=matrix.dot(incident[idx])
         if incident_crystals:singles*=actual_response.enabled
     if s.get('scatterModel'):
-        from miphys_scatter_histories_v123 import Background
-        Background(root,response.model)  # Verify the inventory before consuming the measured-channel singles.
+        if standalone:
+            audit = json.loads((root/'scatter-report.json').read_bytes())
+            inventory = root/'scatter-v123/inventory.json'
+            if (audit.get('matchedScatterVersion') != 1 or audit.get('inventorySha256') != psf.digest(inventory)
+                    or json.loads(inventory.read_bytes())['singlesSha256'] != psf.digest(root/'scatter-v123/singles.npy')):
+                raise ValueError('Unverified matched scatter singles')
+        else:
+            from miphys_scatter_histories_v123 import Background
+            Background(root,response.model)
         scattered=arrays.load(root/'scatter-v123/singles.npy',allow_pickle=False)*yield_
         if scattered.shape!=singles.shape or np.any(scattered<0):raise ValueError('Scattered singles topology mismatch')
         singles+=scattered
     if not np.isfinite(singles).all() or np.any(singles<0): raise ValueError('Invalid singles rates')
     pairs=[(a,b) for b in range(len(faces)) for a in range(b)]
+    if standalone and not randoms:
+        pairs=[]  # #9 uses the load curves without any #8 additive pair background.
     # Full detector blocks are required, including pairs with no direct-source CSR row.
     size=sum(len(response.groups[a])*len(response.groups[b])*8 for a,b in pairs)
     largest=max((len(response.groups[a])*len(response.groups[b]) for a,b in pairs),default=0)
@@ -348,6 +364,11 @@ def acquisition(root,s,op,progress=lambda p:None,*,background_only=False):
                      backgroundManifestSha256=psf.digest(background/'blocks.json'))
     if background_only:
         audit.update(primaryFromAb6=True,primaryExpectedCounts=None,randomFraction=None)
+        if standalone and s.get('nativeActivitySha256') and not s.get('positronRangeModel'):
+            audit.update(sourceFile=None,nativeActivitySha256=source_sha)
+        if rates:
+            audit.update(randomBeforeRateCounts=total*k,preLossRandomEquivalentRateSum=total)
+            audit['limitations'][2]='pre-loss blocks, grouped survival applied in AB6'
     atomic(root/'randoms-report.json',audit)
     if reference is not None:
         from miphys_crystals_v107 import calibrate

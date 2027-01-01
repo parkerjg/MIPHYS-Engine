@@ -23,7 +23,7 @@ python reqon.py \
   --ranks-per-node 2 --output runs/stored-repeat
 ```
 
-Each output directory must be new. The two inline reconstructions use one MPI allocation with acquisition. Independent ReQon can switch between the two stored strategies while keeping the original scanner, calibration, projector and measurements. The projector location is recorded in the dataset. Keep it available at its original path. File-based saved acquisition supports physical counts, optional matched randoms (#8) and optional directional response (#12). For file-based attenuation (#3), use On-the-fly.
+Each output directory must be new. The two inline reconstructions use one MPI allocation with acquisition. Independent ReQon can switch between the two stored strategies while keeping the original scanner, calibration, projector and measurements. The projector location is recorded in the dataset. Keep it available at its original path. Both stored strategies accept the [HD effects](effects.md), including #3. New #3 acquisitions generate transmission factors in MPI. Stored #10 requires matching verified timing geometry.
 
 ## Supplying your own weights
 

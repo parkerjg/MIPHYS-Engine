@@ -13,9 +13,9 @@ The job requests 16 nodes, 48 MPI ranks per node, 240 GiB per node and eight hou
 ## Accepted inputs
 
 - A completed, native full-grid discrete HD acquisition with the AB6 inline v2 receipt, matching request, geometry, count model when enabled and detector inventory. This includes the geometric and calibrated #12 operators with compatible acquisition physics. Standalone Engine datasets still use the matching scanner file.
-- Three iterations of eight angular subsets. Choose the three corrections in the [recipe](../examples/files/recon-on.json). A correction requires the corresponding acquisition physics. Reference #8 backgrounds and #12 tables must still be present when those effects were simulated. Preserve the original #3 map and transmission records for attenuated data.
+- Three iterations of eight angular subsets. Choose corrections with the same [effect names](effects.md) as the inline recipes. A correction requires the corresponding acquisition physics. Reference #8 backgrounds and #12 tables must still be present when those effects were simulated. Preserve the original #3 map and transmission records for attenuated data.
 - Use `onfly` for a pair-only or MPI scanner. A compatible saved V2 acquisition can also be reconstructed with `onfly` using its scanner metadata and pair identities. For `ultrafast` and `streaming`, retain the original coefficient files. Stored-mode layout and split verification limits still apply.
-- Older unsealed acquisitions, calibration jobs, extra acquisition effects, browser data, Monte Carlo, vendor listmode and relocated data are outside this interface. Missing files or incompatible identities require the correct original data. The reader never initiates an acquisition or repairs scratch files.
+- Older unsealed acquisitions, calibration jobs, browser data, Monte Carlo, vendor listmode and relocated data are outside this interface. Missing files or incompatible identities require the correct original data. The reader never initiates an acquisition or repairs scratch files.
 
 ## I/O and results
 

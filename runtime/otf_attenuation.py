@@ -25,13 +25,15 @@ SOURCE = Path(__file__).with_suffix('.cpp')
 
 def _validate(q, m):
     flags = q['acquisitionPhysics']
+    pairs = (q['mergedProjectorV286'].get('onFlyPairs') is True
+             and m.get('contract') == PAIRS and m.get('pairVerification', {}).get('passed') is True)
+    saved = (q.get('fileContract') and m.get('contract') == 'miphys-merged-angular-projector-v2'
+             and m.get('step1Verification', {}).get('passed') is True)
     if (q['kind'] != 'acquisition' or not flags.get('attenuation')
-            or q['mergedProjectorV286'].get('onFlyPairs') is not True
-            or m.get('contract') != PAIRS or m.get('status') != 'complete'
-            or m.get('pairVerification', {}).get('passed') is not True
-            or flags.get('tof') or flags.get('scatter') or q.get('savedAngularVersion') == 313
+            or not (pairs or saved) or m.get('status') != 'complete'
+            or q.get('savedAngularVersion') == 313
             or (q.get('nonCollinearityModel') or {}).get('contract') == 'miphys-material-acollinearity-v75'):
-        raise ValueError('Expected straight-ray on-the-fly #3 attenuation without scatter or TOF')
+        raise ValueError('Expected straight-ray #3 attenuation with a verified detector inventory')
 
 
 def _tasks(m):
@@ -213,14 +215,14 @@ def prepare(acq, q):
             return sha
 
 
-def mpi_factors(w, acq, q, m, scanning, workspace=None):
+def mpi_factors(w, acq, q, m, scanning, workspace=None, *, stored_base=None):
     """Recreate FP64 transmission only for chunks intersecting this rank."""
     from ram_scanner import fan, share, gather, vectors, immutable
     from miphys_native_runtime_v212 import prepare as compile_lib, FLAGS
     from miphys_pair_attenuation_v309 import rasterize
     import io
     folder = acq/FOLDER
-    base = acq/'ram-scanner'/'weights'
+    base = stored_base or acq/'ram-scanner'/'weights'
     angular = base/'angular-distribution-v2.npz'
     raw = fan(w,None if w.rank else angular.read_bytes())
     if hashlib.sha256(raw).hexdigest()!=m['angularDistribution']['sha256']:
@@ -236,7 +238,11 @@ def mpi_factors(w, acq, q, m, scanning, workspace=None):
             nz = int(np.max(data['rings']))+1
         with TemporaryDirectory() as tmp:
             path = Path(tmp)/'mu.f64'
-            desc = rasterize(base,q,dict(grid=grid),path,lambda *args:None)
+            # v68 writes a lock and stages a native map under its base. Keep
+            # both local, even on replay of a read-only acquisition/projector.
+            from ram_scanner import read
+            (Path(tmp)/'manifest.json').write_bytes(read(base/'manifest.json'))
+            desc = rasterize(Path(tmp),q,dict(grid=grid),path,lambda *args:None)
             mu = path.read_bytes()
         # Build in the current allocation, including standalone ReQon.
         library = compile_lib((workspace or Path.cwd())/'native-otf',SOURCE,FLAGS,['otf_factors'])
@@ -279,3 +285,50 @@ def mpi_factors(w, acq, q, m, scanning, workspace=None):
         if saved['files']!=files or saved['identity']['rasterSha256']!=sha:
             raise ValueError('Recomputed transmission differs from measurement')
     immutable[path] = fan(w,None if w.rank else path.read_bytes())
+
+def stored_factors(w, config, acq):
+    """Stage rank-owned transmissions for a file-driven saved V2 acquisition."""
+    from ram_scanner import fan, share, read, immutable, vectors
+    from execution import assignment_end, load_plan
+
+    request = acq/'request.json'
+    q = json.loads(read(request))
+    if not q.get('fileContract') or not q['acquisitionPhysics'].get('attenuation'):
+        return  # Historical WEBWORLD runs retain their original saved v309 factors.
+    first = Path(config['stages'][0]['folder'])
+    scanning = config['acquire']
+    if not scanning and not share(w, None if w.rank else bool(
+            load(first/'request.json')['corrections'].get('attenuation'))):
+        return
+    base = Path(q['cache'])
+    manifest = read(base/'manifest.json')
+    if hashlib.sha256(manifest).hexdigest() != q['mergedProjectorV286']['geometryManifestSha256']:
+        raise ValueError('Saved geometry changed before #3 transmission')
+    m = json.loads(manifest)
+    _validate(q, m)
+    cuts = [0]
+    if not w.rank:
+        ex, sha = load_plan(first/'execution.json')
+        if (ex['incidentPairs'] != m['pairs'] or len(ex['ranks']) != w.size
+                or sha != config['stages'][0]['execution']):
+            raise ValueError('Invalid saved #3 rank layout')
+        for assignment in ex['ranks']:
+            cuts.append(assignment_end(assignment, cuts[-1], m['pairs']))
+    cuts = share(w, cuts)
+    lo, hi = cuts[w.rank:w.rank+2]
+    start = 0
+    for ch in m['chunks']:
+        end = start + ch['pairs']
+        if max(start, lo) < min(end, hi):
+            path = base/ch['folder']/'pairs.bin'
+            pairs = np.fromfile(path, dtype='<u4')
+            if (pairs.nbytes != 8*ch['pairs'] or
+                    hashlib.sha256(pairs).hexdigest() != ch['files']['pairs.bin']['sha256']):
+                raise ValueError('Changed saved detector pairs in ' + ch['folder'])
+            vectors[str(path)] = pairs.reshape(-1, 2)
+        start = end
+    mpi_factors(w, acq, q, m, scanning, workspace=first, stored_base=base)
+    if scanning:
+        if not w.rank:
+            atomic(request, q)
+        immutable[request] = fan(w, None if w.rank else request.read_bytes())

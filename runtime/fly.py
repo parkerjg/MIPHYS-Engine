@@ -37,6 +37,8 @@ def validate(st, tables,plan):
     return np.array(list(grid)+[nf,nt,nz],'i4'),np.r_[low,fov,radius,size[0]*size[1],st['scale']].astype('f8')
 
 class Fly:
+    packet_bytes = 0  # traced in memory, no v311 packets read
+
     def __init__(self,lib,st,tables,plan):
         if tables is None:
             from plan import digest

@@ -224,7 +224,7 @@ def _lookup(scanner, direct):
 
 
 def execution(scanner, nodes, ranks_per_node, memory_gib, *, acquire, stages=1,
-              manifest=None, mode='onfly', randoms=False, corrections=None):
+              manifest=None, mode='onfly', randoms=False, corrections=None, physics=None, histories=0):
     """Make a common layout for sequential stages. Add per-stage paths at staging."""
     if mode not in ('onfly', 'conventional', 'ultrafast'):
         raise ValueError('Unknown projection strategy')
@@ -261,6 +261,10 @@ def execution(scanner, nodes, ranks_per_node, memory_gib, *, acquire, stages=1,
     lookup = _lookup(scanner, direct)
     bounds = _bounds(inv, rows, ranks, saved)
     routes = list(_routes(inv, bounds, faces, pos, 0 if direct else 4*nz+4))
+    angular = 0
+    if saved and scanner.get('angularWeights'):
+        from .source_models import angular_overhead
+        angular = angular_overhead(scanner, manifest, ranks_per_node, bounds)
     faces_by_subset = [0]*8
     for f in range(faces):
         for g in range(f+1, faces):
@@ -273,21 +277,42 @@ def execution(scanner, nodes, ranks_per_node, memory_gib, *, acquire, stages=1,
     if len(corrections) != stages-int(acquire):
         raise ValueError('Provide one correction set per reconstruction')
     recipes = ([dict(randoms=randoms, empiricalDetector=not direct)] if acquire else []) + list(corrections)
+    if acquire and physics is not None:
+        recipes[0] = physics
+    physics = physics or {}
+    width = (scanner['timing']['model']['settings']['binCount']+2) if physics.get('tof') else 0
     costs, usages = [], []
     for i, flags in enumerate(recipes):
         generate = bool(acquire and i == 0)
         extra = shared
+        if physics.get('scatter'):
+            extra += (192*histories if histories else 16*blocks*pos**2) + 512*_MIB
+        if physics.get('rateEffects'):
+            extra += 8*blocks*pos**2 + 256*_MIB
+        if physics.get('detectorPsf'):
+            extra += 9*blocks*pos**2
+        if physics.get('positronRange') or physics.get('nonCollinearity'):
+            extra += 128*nv
+        timed = width if flags.get('tof') else 0
+        if timed:
+            # Acquisition publishes a face pair at a time. Reconstruction
+            # holds observations in RAM and shares exchange buffers across bins.
+            extra += timed*pos**2*24
+            if not generate:
+                # Routes share a global activity mask across MPI peers.
+                extra += timed*(10*blocks*pos**2 + 16*histories)
         if randoms:
             extra += (8 if flags.get('randoms') else 1)*blocks*pos**2 + 32*pos**2 + 256*_MIB
         if not direct and not flags.get('empiricalDetector'):
             extra += blocks*((pos**2+7)//8+512) + 16*pos**2
-        costs.append(dict(extra=extra, lookup=lookup, limit=limit, generate=generate))
-        usage = [0]*nodes
-        usage[0] = extra + wire
+        costs.append(dict(extra=extra, timed=timed, lookup=lookup, limit=limit, generate=generate))
+        usage = [angular]*nodes
+        usage[0] += extra + wire
         for rank, (total, largest, size) in enumerate(routes):
             fixed = 8*nv*(13 if rank else 23) + largest*24 + total + size
             if generate:
                 fixed = max(fixed, 24*nv + 16*total + 32*pos**2)
+            fixed += timed*((8*total if generate else total+8*largest)+8*size)
             fixed += 384*_MIB + lookup + (0 if direct else n*324)
             if mode == 'onfly':
                 fixed += 1400*size + 192*_MIB

@@ -11,12 +11,23 @@
 # From the repository root, use --check with bash or submit the ZIP with sbatch.
 set -eo pipefail
 umask 077
-if [[ $# == 2 && $1 == --check ]]; then
+if [[ $1 == --check ]]; then
     check=1
     shift
     nodes=16
     per=48
     memory=240
+    if [[ $1 == --layout ]]; then
+        if [[ ! $2 =~ ^[1-9][0-9]*$ || ! $3 =~ ^[1-9][0-9]*$ || ! $4 =~ ^[1-9][0-9]*$ ]]; then
+            echo 'Use --check --layout NODES RANKS_PER_NODE GIB_PER_NODE followed by the usual inputs.' >&2
+            exit 2
+        fi
+        nodes=$2
+        per=$3
+        memory=$4
+        shift 4
+    fi
+    [[ $# == 1 ]] || { echo 'Supply one experiment ZIP after the check options.' >&2; exit 2; }
 elif [[ $# == 1 && -n ${SLURM_JOB_ID:-} ]]; then
     check=0
     cd "$SLURM_SUBMIT_DIR"
@@ -74,7 +85,7 @@ status = read('acq/ab6/batch-status.json')
 doc = read('inputs/experiment.json')
 print(json.dumps(status, indent=2))
 if (status['stage'] != 'complete' or status['done'] != len(doc['reconstructions']) + 1
-        or status['engineCommit'] != sys.argv[2] or status['engineVersion'] != '0.7'):
+        or status['engineCommit'] != sys.argv[2] or status['engineVersion'] != '0.8'):
     raise SystemExit('Check completion or build identity')
 for i, name in enumerate(doc['reconstructions'], 1):
     s = read(f'acq/recon-{i:02d}/summary.json')

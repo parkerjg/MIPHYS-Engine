@@ -1,6 +1,8 @@
-# HD I/O audit for Engine v0.5
+# HD I/O audit for Engine v0.8
 
-The [inventory](hd-io.csv) covers all 169 pinned runtime entries, the four Python launch and build files and five standalone modules. Regenerate it from the Engine root with `python3 tests/inventory_hd_io.py > docs/hd-io.csv`. Columns contain candidate line numbers. A static match can be a wrapper or a memory buffer. Indirect calls, native libraries, filesystem caching, Lustre wait time and actual traffic require runtime measurements. The scan found 56 potential mapping sites across 28 files, including compatibility paths. Those counts are not the number of files opened by a run.
+The [inventory](hd-io.csv) covers the 171 runtime entries and the Python drivers and modules. Regenerate it with `python3 tests/inventory_hd_io.py > docs/hd-io.csv`. A static call site may use a RAM buffer. The inventory does not measure Lustre wait time or actual I/O.
+
+New standalone acquisitions pack TOF planes and bit-packed pre-PSF support into separate indexed streams. Scatter histories and scalar scatter blocks also use indexed streams. Each timing bin uses a shared randoms expectation scaled for the active face pair. The application still writes durable measurements, required model inputs and receipts. Stored coefficient trees and prior WEBWORLD datasets retain their original layouts.
 
 ## Standalone file mode
 

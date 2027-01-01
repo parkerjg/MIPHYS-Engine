@@ -14,7 +14,7 @@ _local_modules()
 
 from build import RUNTIME, RECEIPT, check_build, driver_hashes, verify
 from plan import atomic, digest
-from . import inputs, layout, stored
+from . import inputs, layout, stored, effects, backgrounds, source_models, detector_models
 
 from .measurement import FILE_CONTRACT as DATASET, SEAL, open_measurement
 
@@ -56,8 +56,6 @@ def _new(args, acq, device):
     else:
         if args.projector is None:
             raise ValueError('Saved strategies require --projector pointing to V2 weights')
-        if spec['attenuation']:
-            raise ValueError('Use onfly for file-based acquisitions with attenuation')
         scanner = stored.inspect(args.projector, scene, cfg)
         descriptor = dict(geometryManifestSha256=scanner['geometryManifestSha256'])
         manifest = geometry(Path(scanner['geometry']), descriptor['geometryManifestSha256'])
@@ -81,6 +79,12 @@ def _new(args, acq, device):
         q.update(randomsModel=spec['randoms'], matchedRandomsVersion=1)
     if model:
         q['empiricalDetectorModel'] = model
+    q['sourceEffectsVersion'] = 289
+    for op in effects.operators():
+        op.configure(q, scanner, spec, src, device, args)
+    for key in effects.OPTIONAL:
+        if bool(physics.get(key)) != (spec.get(key, False) is not False):
+            raise ValueError(f'No operator configured for {key}')
     return q, scanner, manifest, src
 
 
@@ -136,9 +140,12 @@ def _stage_request(acq, q, recipe):
                                 'compactPipelineVersion', 'countStatisticsModel',
                                 'matchedRandomsVersion', 'randomsModel') if k in q}
     comparison = q['acquisitionPhysics']['empiricalDetector'] and not flags['empiricalDetector']
-    return dict(common, **recipe, kind='reconstruction', acquisition=str(acq),
+    r = dict(common, **recipe, kind='reconstruction', acquisition=str(acq),
                 selection=dict(start_native=0, slices=cfg['grid'][2], slice_mm=cfg['nativeSliceMm']),
                 reportUnsupportedMcBins=comparison)
+    for op in effects.operators():
+        op.stage(q, r)
+    return r
 
 
 def prepare(args, scanning, plan, release):
@@ -168,12 +175,19 @@ def prepare(args, scanning, plan, release):
                 raise ValueError('Provide --scanner for a standalone Engine measurement')
             q, scanner, manifest = _existing(args, data, inputs.scanner(args.scanner))
     physics = q['acquisitionPhysics']
-    for i, recipe in enumerate(recipes, 1):
-        for name, enabled in recipe['corrections'].items():
-            if enabled and not physics[name]:
-                raise ValueError(f'Reconstruction {i} requests {name} absent from the acquisition')
-    options = dict(acquire=scanning, stages=int(scanning)+len(recipes), manifest=manifest,
-                   mode=args.strategy, randoms=physics['randoms'],
+    if not scanning:
+        for op in effects.operators():
+            op.enrich(q, scanner, acq, args)
+    selection = effects.selection(physics, recipes)
+    detector_models.check(q, recipes)
+    background = any(physics.get(k) for k in ('scatter', 'randoms', 'rateEffects'))
+    histories = 0
+    if physics.get('scatter'):
+        from miphys_scatter_histories_v123 import coupled
+        if coupled(q):
+            histories = q['scatterModel']['settings']['coupledHistories']
+    options = dict(acquire=scanning, histories=histories, stages=int(scanning)+len(recipes), manifest=manifest,
+                   mode=args.strategy, physics=physics, randoms=physics['randoms'],
                    corrections=[r['corrections'] for r in recipes])
     def execution():
         return layout.execution(scanner, args.nodes, args.ranks_per_node, args.memory_gib, **options)
@@ -183,9 +197,11 @@ def prepare(args, scanning, plan, release):
     if not scanning:
         from matched_readout import read_manifest
         r = _stage_request(acq, q, recipes[0])
-        if physics['randoms']:
-            r['randomsBackgroundSha256'] = digest(acq / 'randoms-v104/background/blocks.json')
-        verified = read_manifest(readout, dict(acq=acq, q=q, r=r), scanner)
+        backgrounds.receipts(q, r, acq)
+        state = dict(acq=acq, q=q, r=r)
+        if q.get('savedAngularVersion') == 313:
+            state['angularInventory'] = scanner['angularWeights']
+        verified = read_manifest(readout, state, scanner)
         if verified != data.manifest:
             raise ValueError('Readout changed during planning')
         print(f"{data.provenance()['origin']} | sealed {verified['contract']} | {readout}", flush=True)
@@ -205,6 +221,8 @@ def prepare(args, scanning, plan, release):
         return
     out.mkdir(parents=True, exist_ok=False)
     if scanning:
+        source_models.publish(q, src, acq)
+        detector_models.freeze(q, acq)
         if physics['attenuation']:
             q.update(attenuationMap=inputs.freeze_attenuation(src, acq), savedAttenuationVersion=309)
         if args.strategy == 'onfly':
@@ -215,7 +233,7 @@ def prepare(args, scanning, plan, release):
             stored.verify_splits(scanner, ex)
         # AB6's forward stage uses the acquisition operator, independently of
         # the ordered correction choices for the following stages.
-        forward = {k: physics[k] for k in ('randoms', 'empiricalDetector', 'attenuation')}
+        forward = effects.forward(physics)
         folders = [acq / 'ab6'] + [out / f'recon-{i+1:02d}' for i in range(len(recipes))]
         recipes.insert(0, dict(iterations=3, subsets=8, corrections=forward))
     else:
@@ -227,9 +245,10 @@ def prepare(args, scanning, plan, release):
         atomic(folder / 'scanner-plan.json', scanner)
         atomic(folder / 'execution.json', dict(ex, scannerRun=str(folder),
                scannerPlan=str(folder / 'scanner-plan.json'), matchedReadout=str(readout)))
-        if physics['randoms'] and not (scanning and q.get('ramPlan')):
+        if background and not scanning:
             bind(folder)
     config, _, _ = plan(folders, scanning, None if scanning else readout, release)
+    config['effectSelection'] = selection
     if replay:
         config['replayScene'] = replay
     drivers = driver_hashes()
@@ -242,7 +261,7 @@ def prepare(args, scanning, plan, release):
         **({'measurement': data.provenance()} if data else {}),
         geometryManifestSha256=scanner['geometryManifestSha256'],
         responseManifestSha256=scanner['responseManifestSha256'], runtimeSha256=release,
-        engineCommit=config.get('engineCommit'), drivers=drivers,
+        engineCommit=config.get('engineCommit'), drivers=drivers, effectSelection=selection,
         grid=q['nativeGrid'], memory=ex['memory'], mode=ex['mode'],
         acquisition=bool(scanning), reconstructions=recipes[int(scanning):]))
     config['dataset'] = str(acq)
@@ -295,6 +314,8 @@ def launch(args, scanning, plan):
         from ram_scanner import share_saved
         try:
             share_saved(w, config, Path(config['dataset']))
+            from otf_attenuation import stored_factors
+            stored_factors(w, config, Path(config['dataset']))
         except BaseException as exc:
             print(f'Failed to distribute the saved scanner: {exc}', file=sys.stderr, flush=True)
             w.lib.die()

@@ -17,6 +17,12 @@ def validate_model(st,plan):
             or not q['acquisitionPhysics'].get('tof') or not q.get('countStatisticsModel')
             or m!=r.get('tofModel') or m!=freeze(m.get('settings'),m.get('randomHalfWindowPs',0)/1000,True)):
         raise ValueError('TOF requires the acquisition’s frozen v311 timing geometry and physical counts')
+    d=q['mergedProjectorV286']
+    if d.get('onFlyPairs'):
+        key=d.get('mpiRecipe') or d['geometryManifestSha256']
+        if plan['timing']!=dict(geometrySha256=key,model=m):
+            raise ValueError('On-the-fly timing recipe changed')
+        return
     geo=st['m'].get('attenuationGeometryV309',{})
     if (not geo.get('timingGeometryV311',{}).get('passed') or
             geo.get('sha256')!=plan['timing']['geometrySha256'] or m!=plan['timing']['model']):
@@ -120,6 +126,18 @@ class TimingGeometry:
             if rc:raise ValueError(f'Saved timing decoder rejected LOR geometry ({rc})')
 
 
+class TimedBackground:
+    """Scale just the requested face block. All bins share one base expectation."""
+    def __init__(self, blocks, weight, correct):
+        self.blocks, self.weight, self.correct = blocks, weight, correct
+
+    def __getitem__(self, key):
+        values = self.blocks[key]
+        if self.correct:
+            return values*self.weight
+        return values if self.weight > 0 else np.zeros_like(values)
+
+
 class TimingRoutes:
     """Pack only the active detector bins of each time plane for rank zero."""
     def __init__(self,wire,store,observations,options):
@@ -205,12 +223,12 @@ def stack_path(folder,key):
     return folder/('tof-%04d-%04d.npy'%key)
 
 
-def publish_planes(folder,key,marginal,expected,model,width,timing_mean):
+def publish_planes(folder,key,marginal,expected,model,width,timing_mean,writer=None):
     """Condition the existing v106 timing draws on the independently acquired pair counts."""
     from miphys_count_statistics_v96 import rng
     poisson=model['settings']['poisson']
     measured=np.zeros_like(marginal)
-    saves=np.lib.format.open_memmap(stack_path(folder,key),mode='w+',shape=(width,*marginal.shape),dtype=marginal.dtype)
+    saves=np.empty((width,*marginal.shape),dtype=marginal.dtype)
     checksum=hashlib.sha256()
     positive=0
     total=np.zeros_like(expected)
@@ -236,7 +254,10 @@ def publish_planes(folder,key,marginal,expected,model,width,timing_mean):
         saves[t]=draw
         checksum.update(memoryview(draw).cast('B'))
         positive+=int(np.count_nonzero(draw))
-    saves.flush()
+    if writer is None:
+        np.save(stack_path(folder,key),saves,allow_pickle=False)
+    else:
+        writer.save(stack_path(folder,key).name,saves)
     del saves
     if poisson and not np.array_equal(measured,marginal):raise ValueError('Sampled TOF counts did not close exactly')
     if not poisson and not np.allclose(measured,marginal,rtol=2e-10,atol=1e-300):raise ValueError('Expected TOF counts did not close')
@@ -263,6 +284,7 @@ class SavedPlanes:
     def __init__(self,folder,manifest,unblurred):
         self.width=manifest['identity']['timing']['model']['settings']['binCount']+2
         self.folder=folder
+        self.packed='timingIndexSha256' in manifest
         self.model=manifest['physicalCounts']
         self.planes=[{} for _ in range(self.width)]
         self.support=[{} for _ in self.planes] if unblurred else None
@@ -271,13 +293,18 @@ class SavedPlanes:
 
     def read(self,entry,original):
         key=tuple(entry['faces'])
-        stack=np.load(stack_path(self.folder,key),mmap_mode='r',allow_pickle=False)
+        if self.packed:
+            from miphys_array_store_v150 import load
+            stack=load(stack_path(self.folder/'timing',key),allow_pickle=False)
+        else:
+            stack=np.load(stack_path(self.folder,key),allow_pickle=False)
         if stack.dtype!=original.dtype or stack.shape!=(self.width,*original.shape) or not stack.flags.c_contiguous:
             raise ValueError(f'Invalid timing layout on faces {key}')
         total=np.zeros_like(original)
         checksum=hashlib.sha256()
         if self.support is not None:
-            flags=np.load(self.folder/('tof-ideal-support-%04d-%04d.npy'%key),allow_pickle=False)
+            from detector_support import timed_support
+            flags=timed_support(self.folder,key)
             if (flags.shape!=(self.width,(total.size+7)//8) or flags.dtype!=np.uint8 or
                     hashlib.sha256(flags).hexdigest()!=entry['tofIdealSupportSha256']):
                 raise ValueError('Invalid saved ideal timing support')

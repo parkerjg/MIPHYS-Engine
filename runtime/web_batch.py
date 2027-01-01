@@ -41,6 +41,8 @@ def run(w, config, progress, *, workspace=ROOT, trace=False):
     first = Path(stages[0]['folder'])
     from ram_scanner import setup
     setup(w,config,workspace)
+    if config.get('background') and config.get('dataset'):
+        inline.finish_backgrounds(w,config)
     initial = load(first/'execution.json')
     mode = config['strategy']
     scanning = config['acquire']
@@ -74,12 +76,12 @@ def run(w, config, progress, *, workspace=ROOT, trace=False):
             fcntl.flock(lock,fcntl.LOCK_EX)
         generate = not (readout/'blocks.json').is_file()
         require(generate==scanning if scanning else not generate or config['generate'],'Expected the reviewed measurement')
-        st = state(first,scanner,acquiring=generate)
+        st = state(first,scanner,acquiring=generate,metadata_only=True)
         if not generate and not st["attenuation"]:
             for item in stages[1:]:
                 folder = Path(item["folder"])
                 if load(folder/"request.json")["corrections"].get("attenuation"):
-                    st = state(folder,scanner)
+                    st = state(folder,scanner,metadata_only=True)
                     break
         factors = st['attenuation'][0] if st['attenuation'] else None
         if generate:
@@ -152,6 +154,10 @@ def run(w, config, progress, *, workspace=ROOT, trace=False):
                     r['readoutSha']==sha and digest(readout/'blocks.json')==sha,'Incomplete reconstruction')
             measured=measured or r['measuredSha']
             require(r['measuredSha']==measured,'Detector data changed')
+            if 'effectSelection' in config:
+                expected = config['effectSelection']['corrections'][i-int(scanning)]
+                applied = [k for k, name in enumerate(KEYS, 1) if k != 7 and flags.get(name)]
+                require(applied == expected, 'Portable correction selection differs from AB6')
             require(r['empiricalDetectorCorrection']==bool(flags.get(KEYS[11])) and
                     r['attenuationCorrection']==bool(flags.get(KEYS[2])),'Correction mismatch')
             for k,name,key in ((1,'positronRange','correction'),(2,'nonCollinearity','correction'),

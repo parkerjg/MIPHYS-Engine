@@ -66,6 +66,23 @@ def init_worker(folder):
     DATA={p.stem:arrays.load(p,mmap_mode='r',allow_pickle=False) for p in (FOLDER/'paths').glob('*.npy')}
     RESPONSE=psf.Response.load(JOB['cache'],JOB['response']);SCANNER=scanner(JOB['experiment']);set_acceptance(SCANNER,JOB['acceptance'])
 
+def face_values(a, b, job, data, scanner, efficiency, response):
+    """Evaluate the original detector-face quadrature independently of storage."""
+    fa,fb=job['faces'][a],job['faces'][b];sample=np.empty((len(fa['nodes']),len(fb['nodes']),3))
+    for ai,A in enumerate(fa['nodes']):
+        for bi,B in enumerate(fb['nodes']):sample[ai,bi]=physics.evaluate(data,A,B,job['window'],job['resolution'],efficiency=efficiency)
+    interp=RegularGridInterpolator(tuple(map(np.asarray,fa['sampleAxes']+fb['sampleAxes'])),sample.reshape(*fa['shape'],*fb['shape'],3),bounds_error=True)
+    # Chunk interpolation to avoid a full 4D coordinate tensor for large faces.
+    coordsA=np.stack(np.meshgrid(*fa['axes'],indexing='ij'),-1).reshape(-1,2)
+    coordsB=np.stack(np.meshgrid(*fb['axes'],indexing='ij'),-1).reshape(-1,2)
+    values=np.empty((len(coordsA),len(coordsB),3))
+    for start in range(0,len(coordsA),32):
+        aa=coordsA[start:start+32];q=np.empty((len(aa),len(coordsB),4));q[:,:,:2]=aa[:,None,:];q[:,:,2:]=coordsB[None,:,:]
+        values[start:start+len(aa)]=interp(q)
+    keep=acceptance(scanner,job['configuration'],response.groups[a],response.groups[b]);values*=keep[:,:,None]
+    return values
+
+
 def face_task(pair):
     a,b=pair;name=psf.block_name(a,b);done=FOLDER/(name+'.json')
     if arrays.exists(done):
@@ -75,18 +92,7 @@ def face_task(pair):
             entry=old[part];p=FOLDER/part/name
             if not arrays.exists(p) or arrays.size(p)!=entry['bytes'] or arrays.digest(p)!=entry['sha256']:raise ValueError('Scatter checkpoint checksum mismatch')
         return old
-    fa,fb=JOB['faces'][a],JOB['faces'][b];sample=np.empty((len(fa['nodes']),len(fb['nodes']),3))
-    for ai,A in enumerate(fa['nodes']):
-        for bi,B in enumerate(fb['nodes']):sample[ai,bi]=physics.evaluate(DATA,A,B,JOB['window'],JOB['resolution'],efficiency=EFFICIENCY)
-    interp=RegularGridInterpolator(tuple(map(np.asarray,fa['sampleAxes']+fb['sampleAxes'])),sample.reshape(*fa['shape'],*fb['shape'],3),bounds_error=True)
-    # Chunk interpolation to avoid a full 4D coordinate tensor for large faces.
-    coordsA=np.stack(np.meshgrid(*fa['axes'],indexing='ij'),-1).reshape(-1,2)
-    coordsB=np.stack(np.meshgrid(*fb['axes'],indexing='ij'),-1).reshape(-1,2)
-    values=np.empty((len(coordsA),len(coordsB),3))
-    for start in range(0,len(coordsA),32):
-        aa=coordsA[start:start+32];q=np.empty((len(aa),len(coordsB),4));q[:,:,:2]=aa[:,None,:];q[:,:,2:]=coordsB[None,:,:]
-        values[start:start+len(aa)]=interp(q)
-    keep=acceptance(SCANNER,JOB['configuration'],RESPONSE.groups[a],RESPONSE.groups[b]);values*=keep[:,:,None]
+    values = face_values(a, b, JOB, DATA, SCANNER, EFFICIENCY, RESPONSE)
     totals=values.sum(axis=(0,1));out=dict(identity=JOB['identity'],totals=totals.tolist())
     for part,value in [('single',values[:,:,0]),('double',values[:,:,1]+values[:,:,2])]:
         value=RESPONSE.apply(a,b,value);save_array(FOLDER/part/name,value);out[part]=receipt(FOLDER/part,a,b)

@@ -1,8 +1,14 @@
-# MIPHYS Engine v0.7
+# MIPHYS Engine v0.8
 
 Simulate discrete PET measurements and reconstruct them with three-dimensional ordered-subsets expectation maximization (OSEM). Supply your own scanner, optional scene, source, acquisition settings and reconstruction recipes as separate files. The Engine builds execution plans locally. A Linux checkout with Python, a C++ compiler and MPI can run the examples without a website account or a saved system matrix.
 
-[Input formats](docs/file-formats.md) · [Saved geometry](docs/stored.md) · [MPI planning](docs/layout.md) · [Validation](docs/validation.md) · [Provenance](docs/provenance.md)
+[Twelve effects and correction choices](docs/effects.md) · [Input formats](docs/file-formats.md) · [Saved geometry](docs/stored.md) · [MPI planning](docs/layout.md) · [Validation](docs/validation.md) · [Provenance](docs/provenance.md)
+
+## Select the physics once
+
+Set acquisition effects in the settings file and corrections in each reconstruction recipe. Keep scanner calibration, material labels, attenuation and source activity in separate inputs. Use the same recipe for an inline comparison or an independent reconstruction. The [effect catalog](miphys/effects.json) defines the shared names. Projection strategy and MPI placement are execution options.
+
+All twelve HD effects are available across two compatible detector configurations. The geometric model can include #5 and #6. The directional #12 model includes efficiency losses and positioning, so it excludes those two switches. See the [parameter guide](docs/effects.md) for #1–12, model requirements and an executable combined test.
 
 ## Build on Linux
 
@@ -53,7 +59,7 @@ Both `recon-on.json` and `recon-off.json` request matched randoms (#8) and three
 
 The file interface accepts a resolved scene, a calibrated scanner, a scan-start activity volume, acquisition settings and ordered reconstruction recipes. An HD experiment ZIP transports these independent inputs. It contains no executable code or projector. You can also supply the files directly.
 
-In WEBWORLD, open the experiment in Experiments and select **Experiment library → Export for MIPHYS Engine 0.6**. Review the download before sharing it. The archive contains your response probabilities, activity and optional quantitative references. Retain the original ZIP for reproduction. Use a new destination directory when unpacking.
+In WEBWORLD, open the experiment in Experiments and select **Experiment library → Export for MIPHYS Engine 0.8**. Review the download before sharing it. The archive contains your response probabilities, activity and optional quantitative references. With additional effects it may include material labels, a detector spectrum or a measured scanner profile. Retain the original ZIP for reproduction. Use a new destination directory when unpacking.
 
 ```bash
 python3 -m miphys.bundle miphys-experiment.zip inputs
@@ -68,7 +74,7 @@ The example checks a two-recipe experiment. Match the number and order of `--rec
 
 ### Big Red 200
 
-Run from a clean v0.7 checkout with the ZIP in the parent directory. The [Slurm example](examples/br200-hd.sbatch) loads the site modules and builds on the compute node. It reads the ZIP directly, so skip manual unpacking for this workflow. Replace ACCOUNT with the allocation.
+Run from a clean v0.8 checkout with the ZIP in the parent directory. The [Slurm example](examples/br200-hd.sbatch) loads the site modules and builds on the compute node. It reads the ZIP directly, so skip manual unpacking for this workflow. Replace ACCOUNT with the allocation.
 
 ```bash
 bash examples/br200-hd.sbatch --check ../miphys-experiment.zip
@@ -77,7 +83,7 @@ sbatch -A ACCOUNT examples/br200-hd.sbatch ../miphys-experiment.zip
 
 Check the grid, isotope, activity, expected or sampled counts, recipe order and memory estimate before submitting. The example requests 16 nodes with 48 ranks and 240 GiB per node for up to 8 hours. It launches a single MPI step for detector setup, acquisition and every exported reconstruction. The actual routing and memory check runs in MPI. Keep the ZIP and checkout unchanged through completion. Use separate checkouts for concurrent builds.
 
-Read `hd-JOBID.log`. The job keeps the verified inputs in `runs/JOBID/inputs/`, the shared measurements in `runs/JOBID/acq/readout/` and images under `runs/JOBID/acq/recon-NN/`. For two recipes, expect `PASS 3 stages` and 24 completed updates in each reconstruction summary. Check `acq/ab6/batch-status.json` for the build commit and readout digest. These checks verify execution and reuse. Compare the images separately when qualifying a new scanner.
+To check a different allocation before submitting, see [Slurm layout options](docs/layout.md#checking-another-slurm-layout). Read `hd-JOBID.log`. The job keeps the verified inputs in `runs/JOBID/inputs/`, the shared measurements in `runs/JOBID/acq/readout/` and images under `runs/JOBID/acq/recon-NN/`. For two recipes, expect `PASS 3 stages` and 24 completed updates in each reconstruction summary. Check `acq/ab6/batch-status.json` for the build commit and readout digest. These checks verify execution and reuse. Compare the images separately when qualifying a new scanner.
 
 ## Acquire and run two reconstructions
 
@@ -170,14 +176,15 @@ For Slurm, replace the launcher prefix with the site's MPI-compatible `srun` inv
 
 ## Scope and tests
 
-The file interface currently supports physical-crystal rings, native XYZ grids, expected or Poisson counts, optional randoms and a calibrated directional detector model. On-the-fly also supports a native voxel attenuation map (#3). HD uses the full native grid, three iterations and eight angular subsets. For #12-off comparison against directional measurements the solver reports and excludes structural zeros. Read the support audit with the images.
+HD uses physical-crystal rings, the full native XYZ grid and three iterations of eight angular subsets. For a #12-off comparison against directional measurements the solver reports and excludes structural zeros. Read the support audit with the images. Stored timing needs a V2 geometry with verified v311 data. Full-angular v313 support covers replay with existing weights.
 
-Existing [prepared AB6 stage commands](docs/inputs.md) remain available. Other legacy physics options still require prepared inputs. WEBWORLD input is limited to the completed HD acquisitions described above. Monte Carlo and listmode inputs are outside this release. Browser and scheduler interfaces are maintained separately.
+Existing [prepared AB6 stage commands](docs/inputs.md) remain available. WEBWORLD input is limited to the completed HD acquisitions described above. Monte Carlo and listmode inputs are outside this release. Browser and scheduler interfaces are maintained separately.
 
 ```bash
 python -m unittest discover -s tests -v
 python tests/qualify_files.py
 python tests/qualify_webworld.py
+python tests/qualify_backgrounds.py
 ```
 
-The two qualification scripts need two MPI slots. Use `--trace` on small runs for subset-level diagnostics. Traces can consume substantial storage. See [qualification details](docs/validation.md) and the [release process](docs/github.md). This is a research development version. No project software license has been selected.
+The MPI qualification scripts need two MPI slots. Use `--trace` on small runs for subset-level diagnostics. Traces can consume substantial storage. See [qualification details](docs/validation.md) and the [release process](docs/github.md). This is a research development version. No project software license has been selected.

@@ -46,7 +46,7 @@ def input_state(args, request=None, acquiring=False):
         selected=bool(q['acquisitionPhysics'].get('attenuation'))
     else:
         selected=bool(r.get('corrections',{}).get('attenuation',r.get('attenuationCorrection',False))) and not args.geometry_only
-    if selected and d.get('onFlyPairs'):
+    if selected and (d.get('onFlyPairs') or (q.get('fileContract') and q.get('onFlyAttenuationSha256'))):
         from otf_attenuation import read_factors, FOLDER
         attenuation = read_factors(q, m, acq / FOLDER)
     elif selected:

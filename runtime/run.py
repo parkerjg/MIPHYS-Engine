@@ -67,7 +67,7 @@ def solve(args,w):
         data,st=fixture_state(args.fixture)
         plan=data['plan'];tables=data['tables'];cfg=data['cfg'];shape=data['shape'];sel=data['sel']
     else:
-        plan=readjson(args.plan);st=state(args.run,plan)
+        plan=readjson(args.plan);st=state(args.run,plan,wire=w)
         session = getattr(args, 'session', None)
         tables = session.tables(plan, st) if session is not None else read_tables(plan, st['cm'])
         cfg=st['m']['configuration'];shape=st['shape']
@@ -114,6 +114,10 @@ def solve(args,w):
     if use_rates:
         from rate_survival import sensitivity_tables
         setup_tables=sensitivity_tables(w,st,readout,rate)
+    if (st.get('direct') and flags.get('detectorPsf')
+            and (st.get('crystalChannels') is not None or setup_tables is not None)):
+        from detector_support import shared_psf
+        st['detectorFacePsf']=shared_psf(w,st)
     local_sens=store.prepare(None,rank,setup_tables)
     del setup_tables
     obs=None
@@ -158,8 +162,9 @@ def solve(args,w):
     psf=None
     ideal_support=None
     if manifest and 'detectorPsf' in manifest['identity'].get('detectorModels',{}):
-        from geometric_detector import face_response, original_support
-        if flags.get('detectorPsf'):psf=face_response(st)
+        from geometric_detector import face_response
+        from detector_support import original_support
+        if flags.get('detectorPsf'):psf=st.get('detectorFacePsf') or face_response(st)
         else:ideal_support=original_support(readout,manifest)
     from combined_detector import measured_mask
     options=dict(measured_mask=measured_mask(st) if manifest else None,psf=psf,ideal_support=ideal_support,background=background,use_randoms=use_randoms,rate=rate if use_rates else None,scatter=scatter)
@@ -171,7 +176,7 @@ def solve(args,w):
         if not rank and timed:
             planes,measured_error=saved.planes,saved.peak
     if timed:
-        from tof import TimingRoutes
+        from tof import TimingRoutes, TimedBackground
         from miphys_tof_v106 import random_weights
         rw=random_weights(plan['timing']['model'])
         if rank:planes=[None]*len(rw)
@@ -179,7 +184,7 @@ def solve(args,w):
             kw=dict(options)
             if not rank and saved.support is not None:kw['ideal_support']=saved.support[t]
             if background is not None:
-                kw['background']={k:(v*rw[t] if use_randoms else (v if rw[t]>0 else np.zeros_like(v))) for k,v in background.items()}
+                kw['background']=TimedBackground(background,rw[t],use_randoms)
             if scatter is not None:kw['scatter']=scatter.timed(t)
             return kw
         routes=TimingRoutes(w,store,planes,(plane_options(t) for t in range(len(rw))))

@@ -12,7 +12,7 @@ from forward import read_tables
 
 from ram_scanner import read
 def readjson(path):return json.loads(read(path))
-def state(request,plan,acquiring=False):
+def state(request,plan,acquiring=False,wire=None,metadata_only=False):
     request=Path(request).resolve()
     r=readjson(request/'request.json')
     st=input_state(argparse.Namespace(acquisition=r['acquisition'],reconstruction=request,geometry_only=False),request=r,acquiring=acquiring)
@@ -23,18 +23,19 @@ def state(request,plan,acquiring=False):
     if st['direct'] != (st['cm'] is None):
         raise ValueError('Plan and acquisition use different detector operators')
     if st['direct']:
-        from geometric_detector import models, dimensions, EnergyWeights
+        from geometric_detector import models, dimensions
         selected=models(st['q'])
         if dimensions(st['q'])!=plan['dimensions'] or selected!=plan['detectorModels']:
             raise ValueError('Plan and acquisition detector configuration differ')
         for effect in ('energyEfficiency','detectorPsf'):
             if r.get('corrections',{}).get(effect) and effect not in selected:
                 raise ValueError('Unavailable acquisition correction: '+effect)
-        if st['q'].get('crystalModel') and (acquiring or r['corrections'].get('crystalNormalization')):
-            from combined_detector import CrystalWeights
-            st['energyWeights']=CrystalWeights(st,st['q'] if acquiring else r,acquiring)
-        elif 'energyEfficiency' in selected and (acquiring or r['corrections'].get('energyEfficiency')):
-            st['energyWeights']=EnergyWeights(st)
+        crystal = st['q'].get('crystalModel') and (acquiring or r['corrections'].get('crystalNormalization'))
+        # The metadata pass needs only operator identities and attenuation paths.
+        energy = 'energyEfficiency' in selected and (acquiring or r['corrections'].get('energyEfficiency'))
+        if not metadata_only and (crystal or energy):
+            from detector_support import shared_weights
+            st['energyWeights'] = shared_weights(wire, st, r, acquiring, bool(crystal))
     timed=bool(st['q']['acquisitionPhysics'].get('tof'))
     if timed or r.get('tofModel') or r.get('corrections',{}).get('tof'):
         from tof import validate_model

@@ -231,3 +231,63 @@ def background(parent,expected_model):
     audit=json.loads((Path(parent)/'randoms-report.json').read_text())
     if audit.get('rateEffectsIdentity')!=report['identity']:raise ValueError('Post-loss randoms identity mismatch')
     return random,audit
+
+
+def prepare_matched(root, s, op):
+    """Freeze only electronics inputs. AB6 supplies the actual primary and scatter.
+
+    Without a global coincidence processor the time-integrated survival depends
+    only on singles. Otherwise rate_survival.prepare finishes the tables during
+    acquisition with the matched prompt load, before count noise.
+    """
+    import miphys_rate_tables as rt
+    from miphys_scatter_pipeline_v94 import response_model
+    exposure = validate(s)
+    model = s['rateEffectsModel']
+    opt = model['settings']
+    response = psf.Response.load(op.root, response_model(s))
+    group, names = grouping(response.ids, s['experiment'], opt)
+    nf = len(response.groups)
+    local, ng = rt.local_layout(group, nf)
+    if any(not np.array_equal(idx, np.arange(a*len(local), (a+1)*len(local)))
+           for a, idx in enumerate(response.groups)):
+        raise ValueError('Matched electronics require canonical detector order')
+    singles = arrays.load(root/'randoms-v104/singles-start-cps.npy', allow_pickle=False)
+    loads = np.bincount(group, weights=singles, minlength=len(names))
+    q, w1, w2, i1, i2 = quadrature(s['countStatisticsModel'], opt['timeNodes'])
+    live = survival(q[:, None]*loads[None, :], opt['deadTimeNs']*1e-9,
+                    opt['pileupWindowNs']*1e-9, opt['deadTimeMode'])
+    target = root/'rate-effects-v105/matched'
+    target.mkdir(parents=True, exist_ok=True)
+    np.save(target/'local.npy', local, allow_pickle=False)
+    files = {'local': rt.digest(target/'local.npy')}
+    randoms = bool(s['acquisitionPhysics'].get('randoms'))
+    if opt['coincidenceDeadTimeNs']:
+        prompt = np.zeros(len(q))
+        if randoms:
+            folder = root/'randoms-v104/background'
+            for entry in json.loads((folder/'blocks.json').read_bytes())['blocks']:
+                a, b = entry['faces']
+                bg = arrays.load(folder/psf.block_name(a, b), allow_pickle=False)
+                if hashlib.sha256(np.ascontiguousarray(bg, dtype='<f8')).hexdigest() != entry['dataSha256']:
+                    raise ValueError('Randoms background changed before electronics preparation')
+                left, right = live[:, a*ng+local], live[:, b*ng+local]
+                prompt += (exposure/i2)*q*q*np.einsum('ni,ij,nj->n', left, bg, right, optimize=True)
+        np.savez(target/'inputs.npz', live=live, q=q, w1=w1, w2=w2, randomPrompt=prompt)
+        files['inputs'] = rt.digest(target/'inputs.npz')
+    else:
+        tables = rt.new_tables(target, nf, ng, randoms)
+        for b in range(nf):
+            for a in range(b):
+                rt.write_pair(tables, a, b, live[:, a*ng:(a+1)*ng], live[:, b*ng:(b+1)*ng], w1, w2)
+        files.update(rt.finish_tables(target, tables))
+    identity = hashlib.sha256(json.dumps(dict(model=model, files=files,
+        singles=psf.digest(root/'randoms-v104/singles-start-cps.npy'),
+        requestModels=s['countStatisticsModel'], grouping=names, group=group.tolist(),
+        implementation=psf.digest(Path(__file__))), sort_keys=True).encode()).hexdigest()
+    projector = s['mergedProjectorV286']
+    atomic(target/'receipt.json', dict(version=1, identity=identity, groupsPerFace=ng, faces=nf,
+        positions=len(local), files=files, model=model, geometrySha256=projector['geometryManifestSha256'],
+        responseSha256=projector.get('responseManifestSha256'), maximumGroupInputCps=float(loads.max()),
+        acceptedExpectedSingles=float((singles*i1*(w1@live)[group]).sum()),
+        inputExpectedSingles=float(singles.sum()*i1)))

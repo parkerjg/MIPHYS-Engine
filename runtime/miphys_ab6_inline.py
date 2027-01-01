@@ -32,7 +32,7 @@ def stage(root, name):
     save(root/'progress.json', dict(stage=name, updatedAt=time.time()))
 
 
-def prepare(root):
+def prepare(root, *, defer_backgrounds=False):
     """Prepare native source and optional backgrounds. Forward work belongs to acquire.py."""
     import numpy as np
     import miphys_array_store_v150 as arrays
@@ -48,7 +48,8 @@ def prepare(root):
     if pair_plan and (geometry.get('status') != 'complete' or
                       geometry.get('pairVerification', {}).get('passed') is not True):
         raise ValueError('Missing verified on-the-fly detector pair inventory')
-    if flags.get('rateEffects') or flags.get('scatter') or (flags.get('randoms') and not pair_plan):
+    if not (defer_backgrounds and q.get('fileContract')) and (
+            flags.get('rateEffects') or flags.get('scatter') or (flags.get('randoms') and not pair_plan)):
         raise ValueError('Missing prerequisite background or angular setup')
     cfg = geometry['configuration']
     stage(root, 'Preparing the native AB6 source')
@@ -123,7 +124,7 @@ def prepare(root):
         stage(root, 'Preparing on-the-fly attenuation from the frozen mu-map')
         q['onFlyAttenuationSha256'] = prepare_factors(root, q)
         save(root/'request.json', q)
-    elif flags.get('attenuation'):
+    elif flags.get('attenuation') and not q.get('fileContract'):
         from miphys_pair_attenuation_v309 import SavedAttenuationProjector
         stage(root, 'Preparing pair attenuation from the saved geometry')
         projector = SavedAttenuationProjector(q)
@@ -134,7 +135,7 @@ def prepare(root):
         save(target/'manifest.json',dict(postResponseV290=dict(identity=dict(descriptor=q['mergedProjectorV286'])),
              savedAttenuationOperator=dict(enabled=True,identity=projector.attenuation_identity,
                                            factorRoot=str(projector.attenuation_root))))
-    if flags.get('randoms'):
+    if flags.get('randoms') and not defer_backgrounds:
         prepare_randoms(root, q)
     stage(root, 'Projecting the AB6 measurement')
 
@@ -157,7 +158,7 @@ def prepare_randoms(root, q):
                     or (manifest.get('contract') == 'miphys-merged-angular-projector-v2'
                         and manifest.get('step1Verification', {}).get('passed') is True
                         and manifest['step1Verification'].get('complete') is True))
-            or any(q['acquisitionPhysics'].get(k) for k in ('scatter', 'rateEffects'))):
+            or (not q.get('fileContract') and any(q['acquisitionPhysics'].get(k) for k in ('scatter', 'rateEffects')))):
         raise ValueError('Invalid #8 request or unverified projector')
     op = SimpleNamespace(root=base, manifest=manifest)
     if q['acquisitionPhysics'].get('empiricalDetector'):
@@ -170,8 +171,29 @@ def prepare_randoms(root, q):
                               background_only=True)
     if digest(root/'randoms-v104/background/blocks.json') != receipt['backgroundManifestSha256']:
         raise ValueError('Matched randoms inventory changed before publication')
+    if q['acquisitionPhysics'].get('rateEffects'):
+        from miphys_rate_effects_v105 import prepare_matched
+        prepare_matched(root, q, op)
     ready.write_text('ready\n')
     return receipt
+
+
+def finish_backgrounds(w, config):
+    """Only the original acquisition owns the source, backgrounds and rate curves."""
+    from ram_scanner import share
+    root = Path(config['stages'][0]['folder']).parent
+    q = load(root/'request.json') if not w.rank else None
+    scatter = share(w, bool(q and q['acquisitionPhysics'].get('scatter')))
+    if scatter:
+        from ab6_scatter import prepare as scatter_prepare
+        scatter_prepare(w, root, q)
+    if not w.rank:
+        if any(q['acquisitionPhysics'].get(k) for k in ('randoms', 'rateEffects')):
+            stage(root, 'Preparing matched singles and electronics')
+            prepare_randoms(root, q)
+        else:
+            (root/'ab6-background-ready').write_text('ready\n')
+        stage(root, 'Projecting the AB6 measurement')
 
 
 def bind(folder):
@@ -226,6 +248,32 @@ def check(folder, publish=False):
         doc = load(manifest)
         if not doc.get('complete') or not doc.get('blocks') or doc['identity']['acquisitionRequestSha']!=state['acquisitionRequestSha']:
             raise ValueError('Incomplete AB6 measurement')
+        if q.get('fileContract') and q.get('matchedScatterVersion') == 1:
+            report = load(acq/'scatter-report.json')
+            if report['inventorySha256'] != r.get('scatterInventorySha256'):
+                raise ValueError('Scatter inventory changed before AB6 publication')
+            exposure = doc['physicalCounts']['exposureSeconds']
+            total = doc['physicalCounts']['expectedCounts']
+            scatter = doc['scatter']
+            random = (load(acq/'randoms-report.json')['randomExpectedCounts']
+                      if q.get('matchedRandomsVersion') == 1 else 0.)
+            primary = (doc['rateEffects']['primaryBeforeCounts']/exposure if 'rateEffects' in doc
+                       else max(0., (total-random)/exposure-scatter['before']))
+            report.update(primarySum=primary, scatterFraction=scatter['before']/(primary+scatter['before']),
+                          scatterExpectedCounts=scatter['after']*exposure)
+            save(acq/'scatter-report.json', report)
+        if q.get('fileContract') and q.get('matchedRateVersion') == 1:
+            rates = doc['rateEffects']
+            electronics = load(acq/'rate-effects-v105/matched/receipt.json')
+            save(acq/'rate-effects-report.json', dict(contract=q['rateEffectsModel']['contract'],
+                 receiptSha256=r['rateReceiptSha256'], counts=rates, **electronics))
+            report = load(acq/'randoms-report.json')
+            report.update(primaryBeforeRateCounts=rates['primaryBeforeCounts'],
+                          primaryExpectedCounts=rates['primaryAfterCounts'],
+                          randomExpectedCounts=rates['randomAfterCounts'],
+                          randomEquivalentRateSum=rates['randomAfterCounts']/doc['physicalCounts']['exposureSeconds'],
+                          randomFraction=rates['randomAfterCounts']/doc['physicalCounts']['expectedCounts'])
+            save(acq/'randoms-report.json', report)
         if q.get('matchedRandomsVersion') == 1:
             report = load(acq/'randoms-report.json')
             if report.get('primaryFromAb6'):
@@ -235,7 +283,8 @@ def check(folder, publish=False):
                 random = report['randomExpectedCounts']
                 if not (0 <= random <= total * (1 + 2e-12) and total > 0):
                     raise ValueError('Invalid AB6 randoms count accounting')
-                report.update(primaryExpectedCounts=max(0.,total-random),
+                primary = total-random-doc.get('scatter', {}).get('after', 0.)*doc['physicalCounts']['exposureSeconds']
+                report.update(primaryExpectedCounts=max(0.,primary),
                               randomFraction=min(1.,random/total))
                 save(acq/'randoms-report.json',report)
         save(marker,state)

@@ -186,6 +186,7 @@ def check_memory(m, scanner, execution):
         for i,(total,largest,n) in enumerate(sizes):
             fixed = (0 if direct else nd*324)+8*nv*(13 if i else 23)+largest*24+total+n
             if cost['generate']:fixed=max(fixed,24*nv+16*total+32*pos*pos+(0 if direct else nd*324))
+            fixed+=cost.get('timed',0)*((8*total if cost['generate'] else total+8*largest)+8*n)
             usage[i//per]+=fixed+576*1048576+cost['lookup']+1400*n
         print('Exact route estimate, peak GiB/node',round(max(usage)/2**30,2),flush=True)
         if max(usage)>cost['limit']:
@@ -273,7 +274,7 @@ def share_saved(w, config, acq):
 def _saved_factors(w, first, scanner):
     """Retain only original scalar #3 factors for chunks intersecting this rank."""
     from inputs import state
-    st = state(first, scanner)
+    st = state(first, scanner, metadata_only=True)
     if not st['attenuation']:
         raise ValueError('Missing attenuation factors for this reconstruction')
     root, manifest, tasks = st['attenuation']
@@ -372,7 +373,7 @@ def setup(w,config,workspace):
         import miphys_ab6_inline as inline
         atomic(acq/'request.json',q)
         print('MPI coordinator preparing source and requested backgrounds',flush=True)
-        inline.prepare(acq)
+        inline.prepare(acq, defer_backgrounds=bool(config.get('dataset')))
         atomic(workspace/'mpi-resolved.json',config)
     config.update(share(w,config))
     for path in [acq/'request.json',first/'scanner-plan.json']:

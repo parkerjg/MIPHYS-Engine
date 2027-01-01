@@ -4,6 +4,10 @@ from pathlib import Path
 
 import numpy as np
 
+# The default block/mini-block survival tables are tiny. Crystal-level tables
+# can reach many GiB and must remain shareable across MPI ranks on a node.
+RAM_TABLE_BYTES = 16 * 2**20
+
 
 def digest(path):
     h = hashlib.sha256()
@@ -31,6 +35,8 @@ def new_tables(folder, faces, width, randoms):
     folder.mkdir(parents=True, exist_ok=True)
     shape=(faces*(faces-1)//2, width, width)
     names=['primary','random'] if randoms else ['primary']
+    if 8*np.prod(shape) <= RAM_TABLE_BYTES:
+        return {name:np.empty(shape, dtype='<f8') for name in names}
     return {name:np.lib.format.open_memmap(folder/(name+'.npy'), mode='w+', dtype='<f8', shape=shape)
             for name in names}
 
@@ -44,8 +50,11 @@ def write_pair(tables, a, b, left, right, weights, random_weights):
 
 
 def finish_tables(folder,tables):
-    for table in tables.values():
-        table.flush()
+    for name,table in tables.items():
+        if isinstance(table,np.memmap):
+            table.flush()
+        else:
+            np.save(folder/(name+'.npy'),table,allow_pickle=False)
     return {name:digest(folder/(name+'.npy')) for name in tables}
 
 

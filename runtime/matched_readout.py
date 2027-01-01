@@ -102,6 +102,15 @@ def read_manifest(folder, st, plan):
         if digest(folder / INDEX) != manifest['arrayIndexSha256']:
             raise ValueError('Measurement array index changed')
     expected = identity(st, plan)
+    if 'timingIndexSha256' in manifest:
+        if digest(folder/'timing'/'arrays-v150.json') != manifest['timingIndexSha256']:
+            raise ValueError('Timing index changed')
+    elif 'timingImplementation' in expected:
+        # Only the pre-packed v311 Python serializer is compatible. The native
+        # kernel hashes and the complete frozen model still have to match.
+        previous = '0e4eb9715110d31db0ee2bb3df5c0b386e3b52303363a761adc08d53494ce507'
+        if manifest['identity']['timingImplementation']['tof.py'] == previous:
+            expected['timingImplementation']['tof.py'] = previous
     model = expected.get('countStatisticsModel')
     if manifest.get('contract') != expected['contract'] or manifest.get('identity') != expected:
         raise ValueError(f'{folder} is not the matched acquisition for this reconstruction')

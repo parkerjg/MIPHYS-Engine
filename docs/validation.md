@@ -1,5 +1,36 @@
 # HD numerical qualification
 
+## Version 0.8 effects and independent reconstruction
+
+Build on Linux and run the following commands in order with two local MPI slots available.
+
+```bash
+python3 -m unittest discover -s tests
+python3 tests/qualify_files.py
+python3 tests/qualify_webworld.py
+python3 tests/qualify_source_models.py
+python3 tests/qualify_detectors.py --extended
+python3 tests/qualify_saved_models.py
+python3 tests/qualify_backgrounds.py
+```
+
+The local Linux build passed 45 unit tests and all six qualification programs. The two combined cases used small synthetic scanners and two MPI ranks. Each produced one readout, two inline reconstructions and an independent reconstruction. The independent run read the saved measurements after the source document had been removed.
+
+| Comparison | Maximum absolute difference in 8 sensitivities | Maximum absolute difference in 24 OSEM updates |
+| --- | ---: | ---: |
+| Geometric #1–11, corrected inline vs independent | 0 | 0 |
+| Directional #1–4 and #7–12, corrected inline vs independent | 0 | 0 |
+| Scalar scatter without timing, inline vs independent | 0 | 0 |
+| Rate effects without randoms, inline vs independent | 0 | 0 |
+| Source models, on-the-fly vs resident or streamed V2 | 8.33 × 10⁻¹⁷ | 1.25 × 10⁻¹³ |
+| Geometric #5, #6 and #11, on-the-fly vs resident or streamed V2 | 1.81 × 10⁻¹⁶ | 2.21 × 10⁻¹³ |
+
+Nonzero entries are upper bounds rounded up. The [effect guide](effects.md) explains why #12 replaces #5 and #6 and how #7 sets the exposure. The tests also check count balance, rate survival, scatter, incompatible model requests, readout integrity and reuse. The saved-geometry tests include timing and legacy full-angular replay.
+
+An additional compatibility check replayed eight local WEBWORLD-format test cases against previously saved reference images. Seven output NIfTI files matched byte for byte. The remaining on-the-fly replay differed by at most 6.22 × 10⁻¹⁵ in voxel values.
+
+These results measure numerical consistency and preservation of the readout. They do not establish physical accuracy, clinical suitability, equivalence to Monte Carlo, or full-size BR200 scaling. For the full-size experiment, preserve the input bundle, revision, runtime digest, MPI layout, stage status and per-recipe outputs. Compare quantitative regions using the same grid, slices and mask. Verify independent ReQon against the corresponding inline recipe on the same acquisition.
+
 ## Version 0.7 independent WEBWORLD reconstruction
 
 Run `python3 tests/qualify_webworld.py` after building with two MPI slots available. The test creates a tiny, private WEBWORLD-format fixture. It checks both input directory forms against the two original inline traces, with exact comparison of all eight sensitivities and 24 OSEM updates per recipe. It verifies source contents and modification times and requires rejection of a missing completion marker, mismatched readout path, incompatible scanner or projection strategy, nested output and damaged detector block. All deliberate changes are confined to temporary test data.

@@ -179,7 +179,7 @@ def acquire(args, wire):
     start = perf_counter()
     settings = rank_assignment(args.execution_plan, wire, None if getattr(args,'inline',False) else 'acquisition')
     plan = readjson(settings['scannerPlan'])
-    st = state(settings['scannerRun'], plan, acquiring=True)
+    st = state(settings['scannerRun'], plan, acquiring=True, wire=wire)
     if plan['incidentPairs'] != settings['incidentPairs']:
         raise ValueError('The execution plan and scanner have different LOR counts')
     if wire.rank == 0:
@@ -283,12 +283,13 @@ def acquire(args, wire):
             apply_block(primary,key,mask)
         return primary
     support_hash={}
+    if psf is not None:
+        from detector_support import SupportWriter
+        support_writer=SupportWriter(args.out, st['q'].get('fileContract') == 'miphys-hd-measurements-v1')
     if mask is not None or psf is not None:
         for key,value in blocks.items():
             if psf is not None:
-                path=args.out/('ideal-support-'+block_name(*key))
-                np.save(path,np.packbits(value>0),allow_pickle=False)
-                support_hash[key]=digest(path)
+                support_hash[key]=support_writer.save('ideal-support-'+block_name(*key),np.packbits(value>0))
             blocks[key]=apply_detector(key,value)
     scatter=None
     if 'scatter' in receipt:
@@ -315,10 +316,12 @@ def acquire(args, wire):
         rw=random_weights(st['q']['tofModel'])
     # One bounded, indexed stream per public acquisition. Leave the original
     # per-block layout in place for legacy readers and prepared stages.
-    writer = None
+    writer = timing_writer = None
     if st['q'].get('fileContract') == 'miphys-hd-measurements-v1':
         from miphys_array_store_v150 import Writer, INDEX
         writer = Writer(args.out, pack_bytes=32*2**20)
+        if store.timing:
+            timing_writer = Writer(args.out/'timing', pack_bytes=32*2**20)
     for (a,b), random_rate in face_blocks:
         y = blocks.pop((a,b),None)
         if y is None:
@@ -326,9 +329,7 @@ def acquire(args, wire):
         support={}
         if psf is not None:
             if (a,b) not in support_hash:
-                path=args.out/('ideal-support-'+block_name(a,b))
-                np.save(path,np.packbits(np.zeros(y.size,dtype=bool)),allow_pickle=False)
-                support_hash[(a,b)]=digest(path)
+                support_hash[(a,b)]=support_writer.save('ideal-support-'+block_name(a,b),np.zeros((y.size+7)//8,np.uint8))
             support['idealSupportSha256']=support_hash[(a,b)]
         if rates is not None:
             exposure=model['exposureSeconds']
@@ -370,11 +371,11 @@ def acquire(args, wire):
         else:
             writer.save(name, y)
         if store.timing:
-            sha,count,err,raw_err=publish_planes(args.out,(a,b),y,expected_pair,model,store.timing.width,timing_mean)
+            sha,count,err,raw_err=publish_planes(args.out,(a,b),y,expected_pair,model,store.timing.width,timing_mean,timing_writer)
             support['tofSha256']=sha
             positive_timing_bins+=count
             if ideal is not None:
-                np.save(args.out/('tof-ideal-support-%04d-%04d.npy'%key),ideal,allow_pickle=False)
+                support_writer.save('tof-ideal-support-%04d-%04d.npy'%key,ideal)
                 support['tofIdealSupportSha256']=hashlib.sha256(ideal).hexdigest()
             max_expected_error=max(max_expected_error,err)
             max_count_error=max(max_count_error,raw_err)
@@ -390,8 +391,15 @@ def acquire(args, wire):
     if source_signal <= 0 or not np.isfinite(signal):
         raise ValueError('Source produced no finite positive acquisition signal')
     stats = {'rateEffects':rate_record} if rates is not None else {}
+    if psf is not None:
+        support_writer.close()
+        if support_writer.writer is not None:
+            stats['psfSupportIndexSha256']=digest(args.out/'psf-support'/INDEX)
     if writer is not None:
         stats['arrayIndexSha256'] = digest(args.out / INDEX)
+    if timing_writer is not None:
+        timing_writer.close()
+        stats['timingIndexSha256'] = digest(args.out/'timing'/INDEX)
     if store.timing:
         stats['timing']=dict(bins=store.timing.width,positiveTimingBins=positive_timing_bins,detectorPairsChecked=len(entries)*store.pos**2,
                              maxExpectedPairError=max_expected_error,maxMeasuredPairError=max_count_error)

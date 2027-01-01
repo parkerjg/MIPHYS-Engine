@@ -9,7 +9,7 @@ import math
 import sys
 from pathlib import Path
 
-from . import _local_modules
+from . import _local_modules, effects
 
 _local_modules()
 
@@ -167,7 +167,7 @@ def scanner(path):
     """Load ring geometry, optional acceptance limits and optional #12 calibration."""
     from miphys_siddon_part1 import scanner as parse_geometry
 
-    doc = _read(path, 'scanner', ['geometry'], ['calibration', 'acceptance'])
+    doc = _read(path, 'scanner', ['geometry'], ['calibration', 'acceptance', 'definition'])
     g = doc['geometry']
     _keys(g, 'geometry', ['type', 'ring', 'segmentation', 'faceToFaceCm', 'detectorDepthCm'],
           ['axialLengthCm'])
@@ -194,6 +194,10 @@ def scanner(path):
     if math.prod(dimensions.values()) >= 2**32:
         raise ValueError('Detector identifiers exceed the uint32 range')
     scene = dict(scanner=dict(geometry=g))
+    if 'definition' in doc:
+        if not isinstance(doc['definition'], dict):
+            raise ValueError('Expected scanner definition object')
+        scene['scanner']['definition'] = doc['definition']
     if 'acceptance' in doc:
         _acceptance(doc['acceptance'])
         scene['acquisition'] = dict(coincidence=dict(acceptance=doc['acceptance']))
@@ -282,7 +286,7 @@ def _attenuation(spec, path, grid):
 def scene(path):
     """Read a resolved HD scene in scanner coordinates, with optional 511 keV attenuation."""
     doc = _read(path, 'scene', ['grid', 'fovMm', 'centerMm', 'attenuation'],
-                ['provenance'], digest_key='sceneSha256')
+                ['provenance', 'materialField'], digest_key='sceneSha256')
     # Placement is already resolved in the grid. Never apply a provenance
     # transform a second time or use it to recreate source/material objects.
     if 'provenance' in doc and not isinstance(doc['provenance'], dict):
@@ -290,7 +294,7 @@ def scene(path):
     placement = _placement(doc)
     spec = doc['attenuation']
     mu = _attenuation(spec, path, placement['grid']) if spec is not None else None
-    return dict(**placement, attenuation=mu, sceneSha256=doc['sceneSha256'])
+    return dict(**placement, materialField=doc.get("materialField"), attenuation=mu, sceneSha256=doc['sceneSha256'])
 
 
 def source(path, *, scene_path=None):
@@ -298,12 +302,16 @@ def source(path, *, scene_path=None):
     from miphys_count_statistics_v96 import CATALOG
 
     doc = _read(path, 'source', ['grid', 'fovMm', 'isotope', 'units', 'referenceTime', 'activity'],
-                ['centerMm', 'attenuation', 'activitySha256', 'normalization',
+                ['centerMm', 'attenuation', 'materialField', 'activitySha256', 'normalization',
                  'fullSourceActivityBq', 'rasterActivityBq'], digest_key='sourceSha256')
     if doc['referenceTime'] != 'scan-start' or doc['units'] != 'Bq/mm3':
         raise ValueError('Expected scan-start activity concentration in Bq/mm3')
     placement = _placement(doc)
     out = dict(**placement, attenuation=None, sourceSha256=doc['sourceSha256'])
+    if 'materialField' in doc:
+        if scene_path is not None:
+            raise ValueError('When using a scene specify materialField only there')
+        out['materialField'] = doc['materialField']
     if scene_path is not None:
         if 'attenuation' in doc:
             raise ValueError('When using a scene, specify attenuation only in the scene')
@@ -363,7 +371,7 @@ def freeze_attenuation(source, folder):
 def acquisition(path):
     """Validate physical-count settings, optional randoms model and pair limits."""
     doc = _read(path, 'acquisition', ['durationSeconds', 'seed', 'poisson', 'empiricalDetector',
-                'randoms', 'attenuation', 'maxObliquityDeg'], ['maxRingDifference'])
+                'randoms', 'attenuation', 'maxObliquityDeg'], ['maxRingDifference', *effects.OPTIONAL])
     _booleans(doc, ('poisson', 'empiricalDetector', 'attenuation'))
     if not _number(doc['durationSeconds']) or not 0 < doc['durationSeconds'] <= 31557600:
         raise ValueError('Expected 0 < durationSeconds <= 31557600')
@@ -409,7 +417,7 @@ def counts(source, acquisition):
     for key in ('normalization', 'fullSourceActivityBq', 'rasterActivityBq'):
         if key in source:
             origin[key] = source[key]
-    if acquisition['randoms'] and origin['fullSourceActivityBq'] > origin['rasterActivityBq'] * (1 + 2e-6):
+    if (acquisition['randoms'] or acquisition.get('rateEffects', False) is not False) and origin['fullSourceActivityBq'] > origin['rasterActivityBq'] * (1 + 2e-6):
         raise ValueError('Singles/randoms requires the complete emitting source inside the native grid')
     validate(model)
     return model
@@ -422,6 +430,6 @@ def reconstruction(path):
             or type(doc['subsets']) is not int or (doc['iterations'], doc['subsets']) != (3, 8)):
         raise ValueError('HD currently supports osem with 3 iterations and 8 subsets')
     flags = ('empiricalDetector', 'randoms', 'attenuation')
-    _keys(doc['corrections'], 'corrections', flags)
-    _booleans(doc['corrections'], flags)
+    _keys(doc['corrections'], 'corrections', flags, effects.CORRECTION)
+    _booleans(doc['corrections'], doc['corrections'])
     return doc

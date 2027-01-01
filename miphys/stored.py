@@ -190,16 +190,13 @@ def _response(acq, q, scanner):
 
 def prepare(acq, q, scanner):
     """Finalize request and plan in place. A standalone ReQon reuses both."""
-    from miphys_ab6_inline import prepare_randoms
+    from miphys_ab6_inline import prepare
     acq = Path(acq).resolve()
     flags = q['acquisitionPhysics']
-    if flags.get('attenuation'):
-        raise ValueError('Use onfly for file-based acquisition with an attenuation map')
     if (q['cache'] != scanner['geometry']
             or q['mergedProjectorV286']['geometryManifestSha256'] != scanner['geometryManifestSha256']):
         raise ValueError('V2 acquisition and scanner have different projector identities')
     if flags.get('empiricalDetector'):
         _response(acq, q, scanner)
     atomic(acq / 'request.json', q)
-    if flags.get('randoms'):
-        prepare_randoms(acq, q)
+    prepare(acq, defer_backgrounds=True)

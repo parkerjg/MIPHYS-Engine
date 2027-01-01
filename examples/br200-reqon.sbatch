@@ -44,6 +44,16 @@ if [[ $1 == --check ]]; then
     nodes=16
     per=48
     memory=240
+    if [[ $1 == --layout ]]; then
+        if [[ ! $2 =~ ^[1-9][0-9]*$ || ! $3 =~ ^[1-9][0-9]*$ || ! $4 =~ ^[1-9][0-9]*$ ]]; then
+            echo 'Use --check --layout NODES RANKS_PER_NODE GIB_PER_NODE followed by the usual inputs.' >&2
+            exit 2
+        fi
+        nodes=$2
+        per=$3
+        memory=$4
+        shift 4
+    fi
 elif [[ -n ${SLURM_JOB_ID:-} ]]; then
     check=0
     cd "$SLURM_SUBMIT_DIR"
@@ -94,7 +104,7 @@ result = read(out/'summary.json')
 settings = read(recipe)
 flags = settings['corrections']
 print(json.dumps(receipt, indent=2))
-if (batch['stage'] != 'complete' or batch['done'] != 1 or batch['engineVersion'] != '0.7'
+if (batch['stage'] != 'complete' or batch['done'] != 1 or batch['engineVersion'] != '0.8'
         or batch['engineCommit'] != sys.argv[4] or receipt['action'] != 'reused'
         or receipt['acquisitionSeconds'] != 0 or receipt['readout'] != seal['readout']
         or not (result['readoutSha'] == receipt['readoutSha256'] == seal['readoutSha256'] == batch['readoutSha256'])

@@ -258,29 +258,36 @@ def accepted_pairs(c,cfg,a,b):
 
 
 class Sampler:
-    def __init__(self,root,s,cache):
+    def __init__(self,root,s,cache,*,prepared=None):
         from miphys_siddon_part1 import scanner
         from miphys_scatter_pipeline_v94 import validate_domain
         from types import SimpleNamespace
         self.s=s;self.root=Path(root);cache=Path(cache)
-        self.cfg=json.loads((cache/'manifest.json').read_text())['configuration']
+        manifest = prepared['manifest'] if prepared else json.loads((cache/'manifest.json').read_text())
+        self.cfg=manifest['configuration']
         d=s['scatterModel'];self.opt=physics.settings(d['settings'])
         validate_domain(s,self.cfg)
         if d['crossSectionsSha256']!=psf.digest(Path(__file__).with_name('miphys_scatter_xsections_v94.json')):
             raise ValueError('Frozen scatter cross sections differ')
         material=Path(d['materialMap']['path'])
-        if psf.digest(material)!=d['materialMap']['sha256']:raise ValueError('Scatter material checksum mismatch')
-        source=next(self.root/file for file in ['annihilation-source.npy','truth.npy'] if arrays.exists(self.root/file))
-        q=arrays.load(source,mmap_mode='r')
-        labels=np.memmap(material,mode='r',dtype='<u2')
+        if prepared:
+            q = prepared['activity']
+            labels = prepared['labels']
+            if hashlib.sha256(labels).hexdigest() != d['materialMap']['sha256']:
+                raise ValueError('Scatter material checksum mismatch')
+        else:
+            if psf.digest(material)!=d['materialMap']['sha256']:raise ValueError('Scatter material checksum mismatch')
+            source=next(self.root/file for file in ['annihilation-source.npy','truth.npy'] if arrays.exists(self.root/file))
+            q=arrays.load(source,mmap_mode='r')
+            labels=np.memmap(material,mode='r',dtype='<u2')
         self.medium=physics.Medium(self.cfg,labels,d['materials'],q)
         self.majorant=float(np.max(self.medium.mu))
         self.vox=np.flatnonzero(q.ravel()>0)
         self.cdf=np.cumsum(q.ravel()[self.vox],dtype=float)
         if not self.vox.size:raise ValueError('Empty scatter source')
         self.amount=self.cdf[-1]*np.prod(self.medium.spacing)
-        self.scanner=scanner(self.root/'scatter-v123/scene.json')
-        self.scanner['rule']=json.loads((Path(s['cache'])/'manifest.json').read_text())['scannerAcceptance']
+        self.scanner=scanner(s['experiment'] if prepared else self.root/'scatter-v123/scene.json')
+        self.scanner['rule']=manifest['scannerAcceptance']
         lut={k:i for i,k in enumerate(self.scanner['ids'])}
         self.scanner['excluded']=[[lut[a],lut[b]] for a,b in self.scanner['rule']['excludedPairs']]
         self.detector=Detector(SimpleNamespace(root=cache),s,self.scanner)
@@ -290,8 +297,13 @@ class Sampler:
             from miphys_gaussian_noncollinearity_v82 import descriptor,mixture_components
             from miphys_noncollinearity_physics_v75 import quadrature
             model=s['nonCollinearityModel'];field=model['materialMap'];file=Path(field['path'])
-            if arrays.size(file)!=2*q.size or psf.digest(file)!=field['sha256']:raise ValueError('Invalid annihilation material map for scatter')
-            self.opening_labels=np.memmap(file,mode='r',dtype='<u2')
+            if prepared:
+                self.opening_labels = prepared['opening']
+                if self.opening_labels.size != q.size or hashlib.sha256(self.opening_labels).hexdigest() != field['sha256']:
+                    raise ValueError('Invalid annihilation material map for scatter')
+            else:
+                if arrays.size(file)!=2*q.size or psf.digest(file)!=field['sha256']:raise ValueError('Invalid annihilation material map for scatter')
+                self.opening_labels=np.memmap(file,mode='r',dtype='<u2')
             self.opening={}
             if descriptor(s):
                 for label,k in model['kernels'].items():
