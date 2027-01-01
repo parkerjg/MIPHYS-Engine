@@ -4,7 +4,7 @@ import os
 import subprocess
 import sys
 
-__version__ = '0.8.2'
+__version__ = '0.9'
 ROOT = Path(__file__).resolve().parents[1]
 
 
@@ -57,9 +57,15 @@ def acquire(*, scanner, source, settings, output, scene=None, recon=(), strategy
 
 def reconstruct(*, scanner=None, input, settings, output, strategy='onfly', projector=None,
                 ranks=1, memory_gib=8, check=False, trace=False):
-    """Reconstruct a sealed acquisition. Omit scanner for WEBWORLD inputs."""
-    return _run('reqon.py', scanner, settings, output, strategy, projector,
-                ranks, memory_gib, check, trace, ['--input', os.fspath(input)])
+    """Apply one recipe path or an ordered sequence. Omit scanner for WEBWORLD inputs."""
+    recipes = [settings] if isinstance(settings, (str, os.PathLike)) else list(settings)
+    if not recipes:
+        raise ValueError('Provide at least one reconstruction recipe')
+    extra = ['--input', os.fspath(input)]
+    for recipe in recipes[1:]:
+        extra.extend(['--settings', os.fspath(recipe)])
+    return _run('reqon.py', scanner, recipes[0], output, strategy, projector,
+                ranks, memory_gib, check, trace, extra)
 
 
 def iter_counts(directory):

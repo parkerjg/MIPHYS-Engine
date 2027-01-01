@@ -53,8 +53,22 @@ def timed(root, projector, cfg, radius2):
     opts = dict(scanner=FILES/'scanner.json', ranks=2, trace=True, strategy='ultrafast', projector=projector)
     out = acquire(**opts, settings=write(root/'scan.json', settings), source=write(root/'source.json', src),
                   output=root/'timed', recon=[recon])
-    rep = reconstruct(**opts, settings=recon, input=out, output=root/'timed-replay')
-    compare(out/'recon-01', rep, exact=True)
+    grouped = write(root/'grouped.json', dict(recipe, iterations=1, subsets=2))
+    untimed = write(root/'untimed.json', dict(recipe, iterations=1, subsets=1,
+                    corrections=dict(recipe['corrections'], tof=False)))
+    # Reuse identical timing planes, drop them for a scalar stage, then
+    # revalidate and reload when timing returns. Each stage starts afresh.
+    rep = reconstruct(**opts, settings=[recon, grouped, untimed, recon], input=out, output=root/'timed-replay')
+    for index, access in enumerate(('loaded', 'resident', 'loaded', 'loaded'), 1):
+        job = read(rep/f'recon-{index:02d}'/'summary.json')
+        assert job['measurementAccess'] == access and job['timing']['applied'] == (index != 3)
+    for stage in ('recon-01', 'recon-04'):
+        compare(out/'recon-01', rep/stage, exact=True)
+    native = np.load(out/'recon-01/sensitivities.npy')
+    for stage, count in [('recon-02', 2), ('recon-03', 1)]:
+        sensitivity = np.load(rep/stage/'sensitivities.npy')
+        expected = np.stack([native[i::count].sum(axis=0) for i in range(count)])
+        np.testing.assert_allclose(sensitivity, expected, rtol=2e-11, atol=2e-12)
 
 
 def angular(root, cache, scene, m, radius2):

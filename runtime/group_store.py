@@ -188,9 +188,9 @@ class RankStore:
             del op
         return sensitivity
 
-    def apply(self,sub,routes,image,back):
+    def apply(self,sub,routes,image,back,*,first=True,last=True):
         self.responseSeconds = self.geometrySeconds = 0.
-        if back:
+        if back and first:
             self.workspace[1].fill(0.)
             self.imageClears+=1
         active=[i for i in range(len(self.spans)) if self.mode=='ultrafast' or self.active[i][sub]]
@@ -225,7 +225,7 @@ class RankStore:
                 self.held=(sub,i,op)
             else:self.release(op)
             del op
-        if back and self.args.threads>1:
+        if back and last and self.args.threads>1:
             self.kernel_lib.geo_reduce(self.args.threads,self.nv,addr(self.workspace[1]),addr(self.accum))
             self.imageSums+=1
         return self.accum

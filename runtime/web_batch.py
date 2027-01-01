@@ -134,6 +134,9 @@ def run(w, config, progress, *, workspace=ROOT, trace=False):
         progress['readoutSha256']=digest(readout/'blocks.json')
     sha=broadcast(w,progress.get('readoutSha256'))
     measured=None
+    # One validated observation set per batch on the coordinator. Stages
+    # still validate their own sealed measurement and correction metadata.
+    observation_cache = {} if not w.rank else None
     for i,item in enumerate(stages):
         if i==0 and scanning:continue
         folder=Path(item['folder'])
@@ -145,12 +148,16 @@ def run(w, config, progress, *, workspace=ROOT, trace=False):
             if inline_source:inline.check(folder)
         start(label,i,folder)
         solve(SimpleNamespace(execution_plan=folder/'execution.json',build=ROOT,out=folder,
-              mode=mode,fixture=None,trace=trace,session=session,readout=readout),w)
+              mode=mode,fixture=None,trace=trace,session=session,readout=readout,
+              observation_cache=observation_cache,readout_sha=sha),w)
         finish(label)
         if not w.rank:
             r=load(folder/'summary.json')
-            flags=load(folder/'request.json')['corrections']
-            require(r['complete'] and r['completedUpdates']==24 and r['mode']==mode and
+            recipe=load(folder/'request.json')
+            flags=recipe['corrections']
+            iterations, subsets = recipe['iterations'], recipe['subsets']
+            require(r['complete'] and r['completedUpdates']==iterations*subsets and r['mode']==mode and
+                    r['iterations']==iterations and r['subsets']==subsets and
                     r['readoutSha']==sha and digest(readout/'blocks.json')==sha,'Incomplete reconstruction')
             measured=measured or r['measuredSha']
             require(r['measuredSha']==measured,'Detector data changed')
@@ -170,7 +177,7 @@ def run(w, config, progress, *, workspace=ROOT, trace=False):
                 require(all(u.get('fly') and all(not u[t]['geometryPayloadBytes'] and
                         not u[t]['coefficientReadBytes'] for t in ['setupIO','warmIO']) for u in r['workerReports']),
                         'On-the-fly projector check failed')
-            require(digest(folder/'iteration-03.nii')==digest(folder/'reconstruction.nii'),'Missing final image')
+            require(digest(folder/f'iteration-{iterations:02d}.nii')==digest(folder/'reconstruction.nii'),'Missing final image')
             receipt.results()
             (folder/'complete').write_text('complete\n')
             progress['done']=i+1

@@ -80,26 +80,4 @@ MPI_CC=cc CXX=g++ python3 build.py
 srun --mpi=cray_shasta -N"$nodes" -n"$((nodes*per))" -c1 --ntasks-per-node="$per" \
     --distribution=block:block --cpu-bind=cores --kill-on-bad-exit=1 \
     python3 -u acquisition.py --mpi "${args[@]}"
-python3 - "$work" "$commit" <<'PY'
-import json
-from pathlib import Path
-import sys
-folder = Path(sys.argv[1])
-def read(path):
-    return json.loads((folder/path).read_bytes())
-status = read('acq/ab6/batch-status.json')
-doc = read('inputs/experiment.json')
-print(json.dumps(status, indent=2))
-if (status['stage'] != 'complete' or status['done'] != len(doc['reconstructions']) + 1
-        or status['engineCommit'] != sys.argv[2] or status['engineVersion'] != '0.8.2'):
-    raise SystemExit('Check completion or build identity')
-for i, name in enumerate(doc['reconstructions'], 1):
-    s = read(f'acq/recon-{i:02d}/summary.json')
-    r = read('inputs/' + name)
-    if (not s['complete'] or s['readoutSha'] != status['readoutSha256']
-            or s['completedUpdates'] != r['iterations'] * r['subsets']
-            or s['empiricalDetectorCorrection'] != r['corrections']['empiricalDetector']):
-        raise SystemExit(f'Check readout and reconstruction {i}')
-    print(f"PASS {name}, {s['completedUpdates']} updates, same readout, #12 {s['empiricalDetectorCorrection']}")
-print('PASS', status['done'], 'stages')
-PY
+python3 examples/br200_results.py inline "$commit" "$work"

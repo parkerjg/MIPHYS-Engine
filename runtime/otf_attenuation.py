@@ -297,8 +297,9 @@ def stored_factors(w, config, acq):
         return  # Historical WEBWORLD runs retain their original saved v309 factors.
     first = Path(config['stages'][0]['folder'])
     scanning = config['acquire']
-    if not scanning and not share(w, None if w.rank else bool(
-            load(first/'request.json')['corrections'].get('attenuation'))):
+    if not scanning and not share(w, None if w.rank else any(
+            load(Path(s['folder'])/'request.json')['corrections'].get('attenuation')
+            for s in config['stages'])):
         return
     base = Path(q['cache'])
     manifest = read(base/'manifest.json')

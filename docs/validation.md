@@ -1,5 +1,9 @@
 # HD numerical qualification
 
+## Version 0.9 schedules and independent replay
+
+After building, run `python3 tests/qualify_iterations.py` with two local MPI slots. The test uses one synthetic acquisition with expected counts and four inline schedules (3 × 8, 1 × 1, 2 × 4 and 4 × 2). It checks the grouped sensitivities and rates, the first numerator sum and the one-step MLEM image. It then compares each inline sensitivity and image update exactly with a single independent ReQon run containing the recipes in reverse order. It checks the measurement identities and verifies that the acquisition files stayed unchanged.
+
 ## Version 0.8.2 support contact
 
 The attenuation grid tests compare the primary samples and independent integrals for forward and reversed rays crossing a solid wall and a gas-filled edge. They check rejection of a wrong exterior value, ambiguous placement, rotated grids and deeper overlap. The default behavior continues to reject intersecting envelopes unless contact is explicitly enabled.

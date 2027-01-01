@@ -1,6 +1,15 @@
 """MIPHYS OSEM update copied from the reference pipeline."""
 import numpy as np
 
+def subset_schedule(iterations, subsets):
+    """Combine interleaved native angular bins before each EM image update."""
+    if type(iterations) is not int or iterations < 1:
+        raise ValueError('iterations must be a positive integer')
+    if type(subsets) is not int or subsets not in (1, 2, 4, 8):
+        raise ValueError('subsets must be 1 (MLEM), 2, 4 or 8')
+    return tuple(tuple(range(index, 8, subsets)) for index in range(subsets))
+
+
 def subset_image_update(image,numerator,sensitivity,*,preserve_positive):
     """OSEM with a half step only at the zero boundary (v160).
 

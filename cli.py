@@ -13,6 +13,7 @@ from build import RUNTIME, verify, check_build, sha
 
 sys.path.insert(0, str(RUNTIME))
 from execution import load_plan
+from site_math import subset_schedule
 
 
 def read(path):
@@ -33,8 +34,7 @@ def plan(folders, scanning, input_path, runtime_sha):
             raise ValueError(f"Use a fresh stage directory. Output already exists in {folder}")
         spec, _ = load_plan(files["execution"])
         request = read(files["request"])
-        if request["iterations"] != 3 or request["subsets"] != 8:
-            raise ValueError("This HD release requires 3 iterations and 8 subsets")
+        subset_schedule(request['iterations'], request['subsets'])
         if spec["mode"] not in ("conventional", "ultrafast", "onfly"):
             raise ValueError("Use one explicit HD execution strategy")
         if spec["scannerRun"] != str(folder) or spec["scannerPlan"] != str(files["scanner"]):
@@ -48,7 +48,7 @@ def plan(folders, scanning, input_path, runtime_sha):
         stages.append(dict(folder=str(folder), **{k: sha(p) for k, p in files.items()}))
     q = read(acq / "request.json")
     if q.get("kind") != "acquisition" or q.get("mcAbsolute") or q.get("mcExperiment"):
-        raise ValueError("v0.8.2 accepts only discrete HD acquisitions")
+        raise ValueError("v0.9 accepts only discrete HD acquisitions")
     if q.get('mergedProjectorV286',{}).get('onFlyPairs') and initial['mode'] != 'onfly':
         raise ValueError("A pair-only acquisition requires On-the-fly")
     if scanning:
@@ -77,7 +77,7 @@ def plan(folders, scanning, input_path, runtime_sha):
 
 
 def main(scanning):
-    p = argparse.ArgumentParser(description="MIPHYS v0.8.2 HD " +
+    p = argparse.ArgumentParser(description="MIPHYS v0.9 HD " +
                                 ("acquisition, with optional inline OSEM" if scanning else "OSEM reconstruction"))
     p.allow_abbrev = False
     p.add_argument("stage", nargs="?", type=Path, help="Legacy prepared AB6 stage directory")
@@ -93,7 +93,8 @@ def main(scanning):
                        help="Run this reconstruction in the acquisition allocation (repeatable, in order)")
     else:
         p.add_argument("--input", type=Path, help="Completed HD acquisition folder or its sealed detector readout")
-    p.add_argument("--settings", type=Path, help="Acquisition settings" if scanning else "OSEM recipe")
+    p.add_argument("--settings", type=Path, action="store" if scanning else "append",
+                   help="Acquisition settings" if scanning else "OSEM recipe (repeat in execution order)")
     p.add_argument("--output", type=Path, help="New output directory")
     p.add_argument("--strategy", choices=("onfly", "ultrafast", "conventional", "streaming"),
                    help="Projection strategy (default onfly)")

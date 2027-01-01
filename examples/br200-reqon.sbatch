@@ -8,7 +8,8 @@
 #SBATCH --mem=240G
 #SBATCH --time=08:00:00
 #SBATCH --output=reqon-%j.log
-# Reconstruct one existing WEBWORLD HD acquisition. Run from the Engine checkout.
+# From the checkout use INPUT RECIPE [RECIPE ...] [STRATEGY]. For standalone
+# acquisitions outside the BR200 run layout also supply --scanner FILE.
 set -eo pipefail
 umask 077
 fail() { echo "$*" >&2; exit 2; }
@@ -21,9 +22,12 @@ resolve_source() {
         while IFS='|' read -r id state name path extra; do
             [[ $id == "$1" ]] || continue
             [[ $state == COMPLETED ]] || fail "Job $id is $state. Select a completed acquisition."
-            [[ $name == miphys_cached_acquisition && -z $extra ]] ||
-                fail "Job $id is not a WEBWORLD cached acquisition. Check its original directory."
-            selected=$path
+            [[ $path == /* && -z $extra ]] || fail "Invalid working directory for job $id."
+            case $name in
+                miphys_cached_acquisition) selected=$path ;;
+                hd_inline) selected=$path/runs/$id/acq ;;
+                *) fail "Unrecognized acquisition job $id. Supply the original absolute acquisition directory." ;;
+            esac
             found=$((found+1))
         done <<< "$rows"
         [[ $found == 1 ]] || fail 'Could not uniquely resolve this job. Use its original absolute acquisition directory.'
@@ -31,7 +35,7 @@ resolve_source() {
         local selected=$1
     fi
     [[ $selected == /* && -f "$selected/complete" && -r "$selected/ab6-measurement.json" ]] ||
-        fail 'Supply the absolute, completed WEBWORLD acquisition folder containing ab6-measurement.json.'
+        fail 'Supply a completed HD acquisition directory containing ab6-measurement.json.'
     printf '%s\n' "$selected"
 }
 if [[ $# == 2 && $1 == --resolve ]]; then
@@ -63,10 +67,40 @@ elif [[ -n ${SLURM_JOB_ID:-} ]]; then
 else
     fail 'Use bash examples/br200-reqon.sbatch --check INPUT RECIPE or sbatch -A ACCOUNT examples/br200-reqon.sbatch INPUT RECIPE'
 fi
-[[ $# -ge 2 && $# -le 3 && -f reqon.py && -r $2 ]] ||
-    fail 'From the Engine checkout, supply a WEBWORLD job ID or absolute acquisition folder, recipe JSON, and optional strategy.'
-acq=$(resolve_source "$1")
+input=
+scanner=
+recipes=()
+strategy=onfly
+while (( $# )); do
+    case $1 in
+        --scanner)
+            [[ -z $scanner && -f $2 && -r $2 ]] || fail 'Supply one readable --scanner FILE.'
+            scanner=$2
+            shift ;;
+        onfly|ultrafast|conventional|streaming)
+            [[ $# == 1 ]] || fail 'Put the strategy last.'
+            strategy=$1 ;;
+        -*) fail "Unknown option $1" ;;
+        *)
+            if [[ -z $input ]]; then
+                input=$1
+            else
+                [[ -f $1 && -r $1 ]] || fail "Cannot read recipe $1"
+                recipes+=("$1")
+            fi ;;
+    esac
+    shift
+done
+[[ -n $input && ${#recipes[@]} -gt 0 && -f reqon.py ]] ||
+    fail 'From the Engine checkout, supply a job ID or absolute acquisition folder and one or more recipe files.'
+acq=$(resolve_source "$input")
 echo "Source acquisition $acq"
+# The standalone readout is named "readout". WEBWORLD has its own
+# detector-readout-* directory and the Engine loads its sealed scanner.
+if [[ -z $scanner && -d "$acq/readout" ]]; then
+    scanner="$acq/../inputs/scanner.json"
+    [[ -r $scanner ]] || fail 'Supply --scanner FILE for this standalone acquisition.'
+fi
 module load python
 module load cray-mpich-ucx/8.1.32
 unset PYTHONPATH
@@ -76,44 +110,18 @@ git diff --quiet HEAD -- || fail 'Tracked files changed. Use a clean Engine chec
 commit=$(git rev-parse HEAD)
 echo "Engine commit $commit"
 out="$PWD/runs/reqon-${SLURM_JOB_ID:-check}"
-args=(--input "$acq" --settings "$2" --output "$out" --strategy "${3:-onfly}"
+args=(--input "$acq" --output "$out" --strategy "$strategy"
       --nodes "$nodes" --ranks-per-node "$per" --memory-gib "$memory")
+if [[ -n $scanner ]]; then args+=(--scanner "$scanner"); fi
+for recipe in "${recipes[@]}"; do args+=(--settings "$recipe"); done
 if ((check)); then
     python3 build.py --verify
     python3 reqon.py --check "${args[@]}"
     exit
 fi
-echo "Saving reconstruction under $out"
+echo "Saving ${#recipes[@]} reconstruction(s) under $out"
 MPI_CC=cc CXX=g++ python3 build.py
 srun --mpi=cray_shasta -N"$nodes" -n"$((nodes*per))" -c1 --ntasks-per-node="$per" \
     --distribution=block:block --cpu-bind=cores --kill-on-bad-exit=1 \
     python3 -u reqon.py --mpi "${args[@]}"
-python3 - "$acq" "$out" "$2" "$commit" <<'PY'
-import json
-from pathlib import Path
-import sys
-
-def read(p):
-    return json.loads(p.read_bytes())
-
-source, out, recipe = map(Path, sys.argv[1:4])
-seal = read(source/'ab6-measurement.json')
-receipt = read(out/'reqon-readout.json')
-batch = read(out/'batch-status.json')
-result = read(out/'summary.json')
-settings = read(recipe)
-flags = settings['corrections']
-print(json.dumps(receipt, indent=2))
-if (batch['stage'] != 'complete' or batch['done'] != 1 or batch['engineVersion'] != '0.8.2'
-        or batch['engineCommit'] != sys.argv[4] or receipt['action'] != 'reused'
-        or receipt['acquisitionSeconds'] != 0 or receipt['readout'] != seal['readout']
-        or not (result['readoutSha'] == receipt['readoutSha256'] == seal['readoutSha256'] == batch['readoutSha256'])
-        or not result['complete'] or not (out/'complete').is_file() or not (out/'reconstruction.nii').is_file()
-        or result['completedUpdates'] != settings['iterations'] * settings['subsets']
-        or result['empiricalDetectorCorrection'] != flags['empiricalDetector']
-        or result['attenuationCorrection'] != flags['attenuation']
-        or bool((result.get('randoms') or {}).get('applied')) != flags['randoms']):
-    raise SystemExit('Check Engine identity, readout reuse or reconstruction settings')
-print(f"PASS ReQon reused original measurements, {result['completedUpdates']} updates, #12 {result['empiricalDetectorCorrection']}")
-print(out/'reconstruction.nii')
-PY
+python3 examples/br200_results.py reqon "$commit" "$out" "$acq" "${recipes[@]}"

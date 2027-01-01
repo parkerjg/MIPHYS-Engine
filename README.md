@@ -1,4 +1,4 @@
-# MIPHYS Engine v0.8.2
+# MIPHYS Engine v0.9
 
 Simulate discrete PET measurements and reconstruct them with three-dimensional ordered-subsets expectation maximization (OSEM). Supply your own scanner, optional scene, source, acquisition settings and reconstruction recipes as separate files. The Engine builds execution plans locally. A Linux checkout with Python, a C++ compiler and MPI can run the examples without a website account or a saved system matrix.
 
@@ -7,6 +7,8 @@ Simulate discrete PET measurements and reconstruct them with three-dimensional o
 ## Select the physics once
 
 Set acquisition effects in the settings file and corrections in each reconstruction recipe. Keep scanner calibration, material labels, attenuation and source activity in separate inputs. Use the same recipe for an inline comparison or an independent reconstruction. The [effect catalog](miphys/effects.json) defines the shared names. Projection strategy and MPI placement are execution options.
+
+Each [reconstruction recipe](docs/file-formats.md#reconstruction) sets its own positive integer iteration count and 1, 2, 4 or 8 subsets. Keep `"algorithm": "osem"` for every schedule. One subset gives MLEM. Existing 3 × 8 recipes work unchanged. To compare several recipes on one acquisition, repeat `--recon` with `acquisition.py` or `--settings` with `reqon.py`.
 
 All twelve HD effects are available across two compatible detector configurations. The geometric model can include #5 and #6. The directional #12 model includes efficiency losses and positioning, so it excludes those two switches. See the [parameter guide](docs/effects.md) for #1–12, model requirements and an executable combined test.
 
@@ -40,17 +42,17 @@ python3 reqon.py --input "$acq" --settings examples/files/recon-on.json \
 
 Remove `--check` to execute. In Python, call `miphys.reconstruct(input=acq, settings="examples/files/recon-on.json", output="runs/replay", ranks=2)`. Continue passing the original `--scanner` for standalone Engine acquisitions.
 
-For **Big Red 200**, use the [ReQon Slurm script](examples/br200-reqon.sbatch) from a clean checkout. It builds in the job. Replace JOB_ID with your completed WEBWORLD acquisition job number and ACCOUNT with your allocation.
+For **Big Red 200**, use the [ReQon Slurm script](examples/br200-reqon.sbatch) from a clean checkout. It builds in the job. Replace JOB_ID with your completed WEBWORLD acquisition or standalone `hd_inline` job number and ACCOUNT with your allocation. For a standalone job the script reads the scanner from `runs/JOB_ID/inputs/scanner.json` in the acquisition checkout. Supply `--scanner FILE` if you kept it elsewhere.
 
 ```bash
 acq=$(bash examples/br200-reqon.sbatch --resolve JOB_ID) &&
-bash examples/br200-reqon.sbatch --check "$acq" examples/files/recon-on.json
+bash examples/br200-reqon.sbatch --check "$acq" examples/files/recon-off.json examples/files/recon-on.json
 ```
 
-Review the printed path, measurement digest, physics and memory estimate. With the same shell and input, submit one independent reconstruction.
+Review the printed path, measurement digest, physics and memory estimate. With the same shell and inputs, submit both reconstructions in one independent job. For a single reconstruction, supply just one recipe in both commands.
 
 ```bash
-sbatch -A ACCOUNT examples/br200-reqon.sbatch "$acq" examples/files/recon-on.json
+sbatch -A ACCOUNT examples/br200-reqon.sbatch "$acq" examples/files/recon-off.json examples/files/recon-on.json
 ```
 
 Both `recon-on.json` and `recon-off.json` request matched randoms (#8) and three iterations of eight subsets with attenuation correction off. They differ in directional response (#12). Use `recon-basic.json` to disable all three corrections. See [compatibility, I/O and verification](docs/webworld.md) for other settings and for locating the acquisition without Slurm accounting.
@@ -74,18 +76,18 @@ The example checks a two-recipe experiment. Match the number and order of `--rec
 
 ### Big Red 200
 
-Run from a clean v0.8.2 checkout with the ZIP in the parent directory. The [Slurm example](examples/br200-hd.sbatch) loads the site modules and builds on the compute node. It reads the ZIP directly, so skip manual unpacking for this workflow. Replace ACCOUNT with the allocation.
+Run from a clean v0.9 checkout with the ZIP in the parent directory. The [Slurm example](examples/br200-hd.sbatch) loads the site modules and builds on the compute node. It reads the ZIP directly, so skip manual unpacking for this workflow. Replace ACCOUNT with the allocation.
 
 ```bash
 bash examples/br200-hd.sbatch --check ../miphys-experiment-0.8.1.zip
 sbatch -A ACCOUNT examples/br200-hd.sbatch ../miphys-experiment-0.8.1.zip
 ```
 
-Engine v0.8.2 reads v0.8.1 exports directly. For a table touching a voxel volume with a known exterior material, read [support contact](docs/file-formats.md#support-contact). Supply the same optional `--support-background-cm-inv MU` after the ZIP in both commands. Without it, the strict separation check remains in effect.
+Engine v0.9 reads v0.8.1 exports directly. For a table touching a voxel volume with a known exterior material, read [support contact](docs/file-formats.md#support-contact). Supply the same optional `--support-background-cm-inv MU` after the ZIP in both commands. Without it, the strict separation check remains in effect.
 
 Confirm the export version, acquisition effects, grid, isotope, activity, expected or sampled counts, recipe order and memory estimate before submitting. For #3, check that the original attenuation dimensions and `affineMm` are present. They may differ from the emission grid. A failed export leaves any previous ZIP unchanged. See [attenuation geometry](docs/file-formats.md#attenuation-geometry) for details. The example requests 16 nodes with 48 ranks and 240 GiB per node for up to 8 hours. It launches a single MPI step for detector setup, acquisition and every exported reconstruction. The actual routing and memory check runs in MPI. Keep the ZIP and checkout unchanged through completion. Use separate checkouts for concurrent builds.
 
-To check a different allocation before submitting, see [Slurm layout options](docs/layout.md#checking-another-slurm-layout). Read `hd-JOBID.log`. The job keeps the verified inputs in `runs/JOBID/inputs/`, the shared measurements in `runs/JOBID/acq/readout/` and images under `runs/JOBID/acq/recon-NN/`. For two recipes, expect `PASS 3 stages` and 24 completed updates in each reconstruction summary. Check `acq/ab6/batch-status.json` for the build commit and readout digest. These checks verify execution and reuse. Compare the images separately when qualifying a new scanner.
+To check a different allocation before submitting, see [Slurm layout options](docs/layout.md#checking-another-slurm-layout). Read `hd-JOBID.log`. The job keeps the verified inputs in `runs/JOBID/inputs/`, the shared measurements in `runs/JOBID/acq/readout/` and images under `runs/JOBID/acq/recon-NN/`. For two recipes, expect `PASS 3 stages`. Each reconstruction summary should report `iterations × subsets` completed updates, or 24 for a 3 × 8 recipe. Check `acq/ab6/batch-status.json` for the build commit and readout digest. These checks verify execution and reuse. Compare the images separately when qualifying a new scanner.
 
 ## Acquire and run two reconstructions
 
@@ -106,14 +108,17 @@ The example yields 2,000 accepted incident pairs and approximately 41,548.83 exp
 
 ## Reconstruct existing measurements
 
-Pass the completed measurement directory, the same scanner and a reconstruction recipe. Use a fresh output path each time.
+Pass the completed measurement directory, the same scanner and one or more reconstruction recipes in the desired order. Use a fresh output path each time.
 
 ```bash
 python reqon.py \
   --scanner examples/files/scanner.json --input runs/measurements \
-  --settings examples/files/recon-on.json --strategy onfly \
+  --settings examples/files/recon-off.json --settings examples/files/recon-on.json \
+  --strategy onfly \
   --ranks-per-node 2 --memory-gib 8 --output runs/repeat
 ```
+
+Use one `--settings` argument per recipe. Two recipes produce `runs/repeat/recon-01/` and `runs/repeat/recon-02/`. With one recipe, files stay directly under `runs/repeat/`. Each reconstruction starts from its own initial image. Compatible stages reuse the measured counts in RAM. Each `summary.json` reports `measurementAccess` as `loaded` or `resident`.
 
 ReQon creates a new plan from the sealed acquisition. No original activity image, source JSON, acquisition settings file, previous stage plan or website is needed. A missing readout stops the job. To change the scanner or simulated physics, acquire new measurements.
 
@@ -135,10 +140,10 @@ data = acquire(
 print(sum(block.sum() for faces, block in iter_counts(data)))
 result = reconstruct(
     scanner=f / "scanner.json", input=data,
-    settings=f / "recon-on.json", strategy="onfly",
+    settings=[f / "recon-off.json", f / "recon-on.json"], strategy="onfly",
     ranks=2, memory_gib=8, output="runs/python-recon",
 )
-print(result / "reconstruction.nii")
+print(result / "recon-02" / "reconstruction.nii")
 ```
 
 The optional `projector` keyword supplies a saved V2 weights directory. Omit `recon` for acquisition alone. To inspect individual files, use `from miphys import inputs` and call `inputs.scanner(path)`, `inputs.scene(path)`, `inputs.source(path, scene_path=scene)`, `inputs.acquisition(path)` or `inputs.reconstruction(path)`. The [file guide](docs/file-formats.md) includes a NumPy volume generator and details of dimensions, units, coordinates, calibration and count settings.
@@ -153,7 +158,9 @@ The optional `projector` keyword supplies a saved V2 weights directory. Omit `re
 | `readout/arrays-v150.json`, `readout/values-*.npybin` | Indexed, lossless NumPy records in one stream. `iter_counts` yields zero-based face pairs and raw expected FP64 or sampled int64 count arrays. |
 | `recon-01/`, `recon-02/` | One directory per requested reconstruction. Each contains `reconstruction.nii`, `summary.json`, iteration images and timings. |
 
-Separate ReQon writes its reconstruction directly under its own output directory. Keep the complete measurement directory at its original absolute path. It contains scanner metadata, correction inputs and measurement identities. A saved V2 projector must also remain at its original path. Absolute paths participate in the seals in this release. Keep your original source separately if you want to repeat the simulation. ReQon needs only the frozen acquisition metadata and correction data alongside the measured counts and matching scanner.
+Independent ReQon keeps the original single-recipe layout. With one `--settings` argument or `settings=f / "recon-on.json"`, the image is `reconstruction.nii` directly in the output directory. With multiple recipes, each gets its own `recon-01/`, `recon-02/` and so on in input order. The shared `batch-status.json` and `file-inputs.json` stay at the output root. Each reconstruction has a `reqon-readout.json` receipt identifying the reused measurement.
+
+Keep the complete measurement directory at its original absolute path. It contains scanner metadata, correction inputs and measurement identities. A saved V2 projector must also remain at its original path. Absolute paths participate in the seals in this release. Keep your original source separately if you want to repeat the simulation. ReQon needs only the frozen acquisition metadata and correction data alongside the measured counts and matching scanner.
 
 ## Strategies and resource limits
 
@@ -178,13 +185,14 @@ For Slurm, replace the launcher prefix with the site's MPI-compatible `srun` inv
 
 ## Scope and tests
 
-HD uses physical-crystal rings, the full native XYZ grid and three iterations of eight angular subsets. For a #12-off comparison against directional measurements the solver reports and excludes structural zeros. Read the support audit with the images. Stored timing needs a V2 geometry with verified v311 data. Full-angular v313 support covers replay with existing weights.
+HD uses physical-crystal rings and the full native XYZ grid. For a #12-off comparison against directional measurements the solver reports and excludes structural zeros. Read the support audit with the images. Stored timing needs a V2 geometry with verified v311 data. Full-angular v313 support covers replay with existing weights.
 
 Existing [prepared AB6 stage commands](docs/inputs.md) remain available. WEBWORLD input is limited to the completed HD acquisitions described above. Monte Carlo and listmode inputs are outside this release. Browser and scheduler interfaces are maintained separately.
 
 ```bash
 python -m unittest discover -s tests -v
 python tests/qualify_files.py
+python tests/qualify_iterations.py
 python tests/qualify_webworld.py
 python tests/qualify_backgrounds.py
 ```

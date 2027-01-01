@@ -490,9 +490,10 @@ def counts(source, acquisition):
 def reconstruction(path):
     """Read a single OSEM recipe without modifying the acquisition configuration."""
     doc = _read(path, 'reconstruction', ['algorithm', 'iterations', 'subsets', 'corrections'])
-    if (doc.pop('algorithm') != 'osem' or type(doc['iterations']) is not int
-            or type(doc['subsets']) is not int or (doc['iterations'], doc['subsets']) != (3, 8)):
-        raise ValueError('HD currently supports osem with 3 iterations and 8 subsets')
+    from site_math import subset_schedule
+    if doc.pop('algorithm') != 'osem':
+        raise ValueError('Use algorithm osem with one subset for MLEM or multiple subsets for OSEM')
+    subset_schedule(doc['iterations'], doc['subsets'])
     flags = ('empiricalDetector', 'randoms', 'attenuation')
     _keys(doc['corrections'], 'corrections', flags, effects.CORRECTION)
     _booleans(doc['corrections'], doc['corrections'])

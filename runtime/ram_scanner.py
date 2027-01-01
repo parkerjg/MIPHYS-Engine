@@ -294,10 +294,10 @@ def _saved_factors(w, first, scanner):
 def _replay_pairs(w, config, workspace, start):
     """Rebuild incident indices in RAM, never lock, repair or write the old scanner."""
     from otf_prepare import check_segments
-    if config['acquire'] or config['generate'] or config['background'] or len(config['stages'])!=1:
+    if config['acquire'] or config['generate'] or config['background'] or not config['stages']:
         raise ValueError('Expected a read-only reconstruction')
     first = Path(config['stages'][0]['folder'])
-    request = json.loads((first/'request.json').read_bytes())
+    request = share(w, None if w.rank else json.loads((first/'request.json').read_bytes()))
     acq = Path(request['acquisition']).resolve()
     share_saved(w, config, acq)
     scanner = json.loads(read(first/'scanner-plan.json'))
@@ -323,8 +323,10 @@ def _replay_pairs(w, config, workspace, start):
     if not scanner['compact']:
         path = base/m['angularDistribution']['file']
         angular_bytes[str(path)] = fan(w,None if w.rank else path.read_bytes())
-    if request['corrections'].get('attenuation'):
-        _saved_factors(w, first, scanner)
+    ac_stage = share(w, None if w.rank else next((s['folder'] for s in config['stages']
+                     if json.loads(read(Path(s['folder'])/'request.json'))['corrections'].get('attenuation')), None))
+    if ac_stage is not None:
+        _saved_factors(w, Path(ac_stage), scanner)
     if not w.rank:
         result = dict(ranks=w.size,pairs=m['pairs'],pairFiles=0,scanner=scanner['geometryManifestSha256'],
                       response=scanner['responseManifestSha256'],seconds=time.monotonic()-start,

@@ -41,12 +41,14 @@ class Session:
         self.bytes=VECTOR_IO['bytes']
 
     def tables(self,plan,st):
+        from site_math import subset_schedule
         j=self.job
+        subset_schedule(st['r']['iterations'], st['subsets'])
         require(plan['geometryManifestSha256']==j['geometrySha'] and
                 plan['responseManifestSha256']==j['responseSha'] and
                 str(st['acq'])==j['acquisition'] and hashlib.sha256(read(st['acq']/'request.json')).hexdigest()==j['acquisitionSha'] and
-                st['subsets']==8 and st['factor']==1 and st['start']==0 and
-                list(st['shape'])==j['shape'] and st['r']['iterations']==3,
+                st['factor']==1 and st['start']==0 and
+                list(st['shape'])==j['shape'],
                 'Frozen acquisition, scanner or grid changed')
         if st['direct'] or st.get('directionalComparison'):return None
         if self.lookup is None:

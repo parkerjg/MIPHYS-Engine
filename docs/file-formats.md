@@ -181,10 +181,14 @@ For randoms, supply `windowNs` in [0.05, 50]. This is a **half-width**. A value 
 
 ## Reconstruction
 
-Use `schema` equal to `miphys-reconstruction-v1`. The current HD schedule requires `algorithm` equal to `osem`, `iterations` equal to 3 and `subsets` equal to 8. Output uses the acquisition grid. Supply the three original boolean fields in `corrections` even for a geometric reconstruction.
+Use `schema` equal to `miphys-reconstruction-v1` and `algorithm` equal to `osem`. Set `iterations` to a positive integer and `subsets` to 1, 2, 4 or 8. One subset gives MLEM, with one update per iteration. The original 3 × 8 recipes still give 24 updates. Each recipe can choose its own schedule and corrections.
+
+HD keeps the eight native angular bins. For `S` subsets, zero-based subset `j` uses all bins with `bin % S == j`. With four subsets the first update uses bins 0 and 4, the next uses 1 and 5, then 2 and 6, then 3 and 7. Within each group the solver holds the image fixed, sums the numerator and sensitivity contributions and then updates the image once. Each iteration visits every bin once.
+
+Output uses the acquisition grid. Supply the three original boolean fields in `corrections` even for a geometric reconstruction.
 
 - `empiricalDetector` uses the directional model. Setting this to false on directional measurements requests the geometric comparison.
 - `randoms` uses the stored additive expectation.
 - `attenuation` uses the matching transmission model.
 
-Use the same scanner and the completed acquisition as input to ReQon. The original emission file is only needed during simulation. You can compare several correction choices against the same measurements.
+Use the same scanner and the completed acquisition as input to ReQon. The original emission file is only needed during simulation. Repeat `--settings` in the desired order or pass a list of recipe paths as `settings` to `miphys.reconstruct` to compare schedules and corrections against the same measurements. See the [CLI](../README.md#reconstruct-existing-measurements) and [Python](../README.md#use-python) examples.

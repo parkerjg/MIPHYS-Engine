@@ -170,7 +170,7 @@
     "ab6_batch/fly.py": "1661b3b1af667c7f89052f6ca98cb310e29acc52ec4bd7b8af445e9cfe7987f0",
     "ab6/forward.py": "d606e7f738e53d2d5d4fc704980d100cb834823d40b995e32f34111cd862a47e",
     "ab6/frozen.py": "126622bf0bd1e7de19ebabd1d24d1c86dce94d130bcf14843de004223840c3dd",
-    "ab6_batch/group_store.py": "70d1dc6f0d702faeccd0e75954a9ff0b59a75fec5353dc244292d45d8b732c44",
+    "ab6_batch/group_store.py": "3ce47d89fd7ea481e8ee6a33ed8849999b23a8e5750b3563a7b1f27ff4ba3297",
     "ab6_batch/inputs.py": "3a8ea5186e580292163e29fb402d04cc7f921ee471bb0ebd93281380c6b6c875",
     "ab6/matched_readout.py": "9cd215a1c0a74e756481a47485a41941262c5bebb294e6334cd3bc9ce5ab7732",
     "miphys_attenuation_v66.py": "ee7f3cafc86cb41ad1456c1595297c5fd8a4d704445f1bb6b03be78c049328ba",
@@ -186,10 +186,11 @@
     "miphys_voxel_attenuation_v68.py": "de78cfe121d4fce741e99949ba5a4a1fc1dd28ec79f7c4fe22c17884c7262f9f",
     "ab6/range_image.py": "836424a9d2ad41f5f06bf96401edc881da208e108597032ec89b0a61e5d7d4f4",
     "ab6/rate_survival.py": "91f6c70e7888258c8b98355be7a35eef2c9f3fabe4ca90570218cb4f95e3c787",
-    "ab6_batch/resident.py": "0755dfdfec95cb8b3c66dae1aff588b00b64df6679b39bfb13708c8061b9c2de",
-    "ab6_batch/run.py": "d71c3b8b1e40403fae52621d0129041d3de60386d85aeddab36d2920c00447b7",
+    "ab6_batch/resident.py": "baf6834d138dfea205b0ed0e7893b01971455db11605c8a9ae012f3661aeaab9",
+    "ab6_batch/run.py": "63a662ded02f926ca4b25d45f1c20a2ca21c4a5b6a59f1bf5ed588ccdffadd08",
     "ab6/tof.py": "5771a243a5498001f680b72f6ada46e2d139d43005848379617a640be4bef3ab",
-    "ab6_batch/web_batch.py": "b9f3cbfb1716230dcc0be2e07bfd492e2967a999350f994206f35dff5ef0a4ab",
-    "miphys_ab6_inline.py": "c02d2a1c3873f38ea62419e20e72d04f417298470ebd9c028ba920f6400125d2"
+    "ab6_batch/web_batch.py": "7d00eaf23787d348872ff6fbbe13174a5252eb1eecfba19a87120f8c5446c1c0",
+    "miphys_ab6_inline.py": "c02d2a1c3873f38ea62419e20e72d04f417298470ebd9c028ba920f6400125d2",
+    "ab6/site_math.py": "51843824a20d9c6f8aa1daa3b9772534bedf8ed4062a249ecc5e59afca058f21"
   }
 }

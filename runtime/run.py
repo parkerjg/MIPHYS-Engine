@@ -1,4 +1,4 @@
-"""Three-iteration, eight-subset MIPHYS benchmark. Persistent ranks with fixed LOR ownership."""
+"""MIPHYS image reconstruction. Persistent ranks with fixed LOR ownership."""
 import argparse
 import hashlib
 import json
@@ -17,8 +17,41 @@ from inputs import state,readjson,segments_for_range,read_tables
 from nifti import export
 from operator3 import Kernel
 from plan import atomic,digest
-from site_math import subset_image_update
+from site_math import subset_image_update, subset_schedule
 from matched_readout import OPERATOR, observations, read_manifest
+
+def write_predictions(path, planes):
+    """Keep the trace NPZ layout without duplicating a whole grouped prediction."""
+    import zipfile
+    keys = [(index, *key, len(block))
+            for index, plane in enumerate(planes)
+            for key, block in sorted(plane.trace_prediction.items())]
+    with zipfile.ZipFile(path, 'w') as archive:
+        with archive.open('keys.npy', 'w') as member:
+            np.lib.format.write_array(member, np.asarray(keys, dtype='<i8'), allow_pickle=False)
+        with archive.open('values.npy', 'w', force_zip64=True) as member:
+            np.lib.format.write_array_header_2_0(member, dict(
+                descr='<f8', fortran_order=False, shape=(sum(key[-1] for key in keys),)))
+            for plane in planes:
+                for key in sorted(plane.trace_prediction):
+                    block = plane.trace_prediction.pop(key)
+                    member.write(memoryview(np.asarray(block, dtype='<f8')).cast('B'))
+                plane.trace_prediction = None
+
+
+def group_audits(routes, sub, count):
+    """Report exclusions per image update, independent of the native bin count."""
+    if count == 1:
+        return
+    if routes.unsupported_psf:
+        rows = routes.unsupported_psf[-count:]
+        routes.unsupported_psf[-count:] = [(sub, sum(n for _,n,_ in rows), sum(v for _,_,v in rows))]
+    for history in (routes.zero_primary, routes.zero_scatter):
+        if history:
+            rows = history[-count:]
+            totals = {key: sum(row[key] for row in rows) for key in rows[0] if key != 'subset'}
+            history[-count:] = [dict(subset=sub+1, **totals)]
+
 
 def physical_reads():
     try:
@@ -56,12 +89,10 @@ def solve(args,w):
     if readout is not None:
         readout = Path(readout)
     args.keep_last_group=settings.get('keepLastGroup',False)
-    args.updates=24
     if not rank:
         if (out/'progress.json').exists() or (out/'summary.json').exists():
             raise ValueError('Select a fresh output directory for this reconstruction')
         out.mkdir(parents=True,exist_ok=True)
-        print(f'Running {mode}, 3 iterations x 8 subsets, {w.size} persistent ranks.',flush=True)
     if args.fixture:
         from validation import fixture_state
         data,st=fixture_state(args.fixture)
@@ -71,12 +102,26 @@ def solve(args,w):
         session = getattr(args, 'session', None)
         tables = session.tables(plan, st) if session is not None else read_tables(plan, st['cm'])
         cfg=st['m']['configuration'];shape=st['shape']
-        if st['subsets']!=8:raise ValueError('AB6 expects eight subsets in the scanner request')
         sel=dict(slices=shape[0],slice_mm=cfg['nativeSliceMm']*st['factor'],start_native=st['start'])
+    iterations, subsets = (3, 8) if args.fixture else (st['r']['iterations'], st['subsets'])
+    schedule = subset_schedule(iterations, subsets)
+    args.updates = iterations * subsets
+    if not rank:
+        print(f'Running {mode}, {iterations} iterations x {subsets} subsets, {w.size} persistent ranks.',flush=True)
     if plan['incidentPairs']!=settings['incidentPairs']:
         raise ValueError('Execution plan and scanner have different numbers of LORs')
     manifest = read_manifest(readout,st,plan) if not rank and not args.fixture else None
     flags = {} if args.fixture else st['r']['corrections']
+    cache = getattr(args, 'observation_cache', None)
+    timed = bool(st.get('timed'))
+    unblurred = bool(timed and st.get('direct') and st['q']['acquisitionPhysics'].get('detectorPsf')
+                     and not flags.get('detectorPsf'))
+    if cache is not None:
+        # A TOF view has different storage and support needs. Drop it before
+        # setup if the next stage needs a different representation.
+        identity = (readout, args.readout_sha, timed, unblurred)
+        if cache.get('identity') != identity:
+            cache.clear()
     if mode=='onfly' and (args.fixture or args.cache or args.threads!=1):
         raise ValueError('On-the-fly needs a native AB6 request, one thread and no coefficient cache')
     apply_range = flags.get('positronRange', False)
@@ -122,13 +167,21 @@ def solve(args,w):
     del setup_tables
     obs=None
     if not rank:
-        saved=None
-        if st.get('timed'):
-            from tof import SavedPlanes
-            unblurred=bool(st.get('direct') and st['q']['acquisitionPhysics'].get('detectorPsf') and not flags.get('detectorPsf'))
-            saved=SavedPlanes(readout,manifest,unblurred)
-        obs=data['observed'] if args.fixture else observations(readout,manifest,saved)
-        if saved and saved.positive!=manifest['timing']['positiveTimingBins']:raise ValueError('TOF inventory differs')
+        resident = bool(cache)
+        if resident:
+            obs, saved = cache['observations'], cache['timing']
+        else:
+            saved=None
+            if timed:
+                from tof import SavedPlanes
+                saved=SavedPlanes(readout,manifest,unblurred)
+            obs=data['observed'] if args.fixture else observations(readout,manifest,saved)
+            if saved and saved.positive!=manifest['timing']['positiveTimingBins']:
+                raise ValueError('TOF inventory differs')
+            if cache is not None:
+                for array in obs.values():
+                    array.flags.writeable=False
+                cache.update(identity=identity, observations=obs, timing=saved)
     measured_sha=None
     if not rank:
         h=hashlib.sha256()
@@ -169,7 +222,6 @@ def solve(args,w):
     from combined_detector import measured_mask
     options=dict(measured_mask=measured_mask(st) if manifest else None,psf=psf,ideal_support=ideal_support,background=background,use_randoms=use_randoms,rate=rate if use_rates else None,scatter=scatter)
     timed_acq='timing' in plan
-    timed=bool(st.get('timed'))
     if timed_acq:
         from subset_memory import SubsetMemory
         memory=SubsetMemory(rank % args.ranks_per_node==0)
@@ -196,13 +248,17 @@ def solve(args,w):
     image_bytes=int(store.nv)*8*(1 if rank else w.size-1)
     incoming=[] if rank else [np.empty(store.nv) for r in range(1,w.size)]
     sens=[]
-    for sub in range(8):
+    for bins in schedule:
+        # Each native bin belongs to exactly one subset. Reuse its first buffer.
+        partial = local_sens[bins[0]]
+        for native in bins[1:]:
+            partial += local_sens[native]
         pending=w.post(incoming) if not rank else []
-        total=w.sum_image(local_sens[sub],incoming,pending)
+        total=w.sum_image(partial,incoming,pending)
         if not rank:sens.append(image_model.transpose(total) if corrected else total)
     if not rank and getattr(args, 'trace', False):
         np.save(out/'sensitivities.npy',np.asarray(sens),allow_pickle=False)
-    del local_sens
+    del partial, local_sens
     image=np.empty(int(np.prod(shape)) if not rank else store.nv)
     if not rank:
         supported=np.zeros(image.size,bool)
@@ -246,83 +302,102 @@ def solve(args,w):
                 definition='Initial positive observations with zero model support including selected backgrounds',
                 measuredSha=measured_sha,examples=[])
             atomic(out/'uncorrected-mc-support.json',audit)
+            # Initial support testing is not a reconstruction update.
+            routes.unsupported_psf.clear()
+            routes.zero_primary.clear()
+            routes.zero_scatter.clear()
     setup=clock()-start;setup_io=store.io.copy();physical_start=physical_reads()
     print('Rank {} ready: {}, {} LORs, {} group(s), {:.1f}s setup'.format(rank,mode,hi-lo,len(bounds),setup),flush=True)
     records=[];images=[];iteration_times=[]
     if not rank:atomic(out/'progress.json',dict(mode=mode,completedUpdates=0,setupSeconds=setup))
     for step in range(args.updates):
-        sub=step%8;it=step//8+1
+        sub=step%subsets;it=step//subsets+1
+        bins=schedule[sub]
         if timed_acq:memory.begin()
         t=clock();prior=w.bytes;before=store.io.copy()
-        routes.start(sub);posted=clock()
-        projected = image_model.forward(image) if image_model is not None else image
-        image_model_forward_done=clock()
-        w.image(projected);t1=clock()
-        store.apply(sub,routes,projected,False);t2=clock()
-        forward_geometry,forward_response=store.geometrySeconds,store.responseSeconds
-        # All correction receives are posted before ratios are released to the workers.
-        pending=w.post(incoming) if not rank and not timed else []
         if not rank and getattr(args,'trace',False):
             planes=routes.planes if timed else [routes]
             for plane in planes:plane.trace_prediction={}
-        routes.exchange(sub);t3=clock()
-        if timed and not rank:pending=w.post(incoming)
-        store.apply(sub,routes,projected,True);t4=clock()
+        post=forward=exchange=backward=ready=0.
+        forward_geometry=forward_response=backward_geometry=backward_response=0.
+        phases={}
+        # Reuse the eight angular routes, including their bounded transfer
+        # buffers. Hold the estimate fixed across the whole logical subset.
+        for native in bins:
+            first, last = native == bins[0], native == bins[-1]
+            tick=clock()
+            routes.start(native)
+            post+=clock()-tick
+            if first:
+                projected = image_model.forward(image) if image_model is not None else image
+                tick=clock()
+                w.image(projected)
+                image_send=clock()-tick
+            t1=clock()
+            store.apply(native,routes,projected,False);t2=clock()
+            forward+=t2-t1
+            forward_geometry+=store.geometrySeconds
+            forward_response+=store.responseSeconds
+            pending=w.post(incoming) if last and not rank and not timed else []
+            routes.exchange(native);t3=clock()
+            exchange+=t3-t2
+            if last and timed and not rank:pending=w.post(incoming)
+            store.apply(native,routes,projected,True,first=first,last=last);t4=clock()
+            backward+=t4-t3
+            backward_geometry+=store.geometrySeconds
+            backward_response+=store.responseSeconds
+            if rank:ready+=routes.workerSendStart-t1
+            for key,seconds in routes.phaseTimes.items():
+                phases[key]=phases.get(key,0.)+seconds
         numerator=w.sum_image(store.accum,incoming,pending);t5=clock()
         if image_model is not None:
             numerator = image_model.transpose(numerator)
         image_model_back_done=clock()
         if not rank:
-            image,_=subset_image_update(image,numerator,sens[sub],preserve_positive=True)
+            group_audits(routes, sub, len(bins))
+            image,_=subset_image_update(image,numerator,sens[sub],preserve_positive=subsets>1)
             if getattr(args, 'trace', False):
                 np.save(out/('update-%02d.npy'%(step+1)),image,allow_pickle=False)
                 np.save(out/('numerator-%02d.npy'%(step+1)),numerator,allow_pickle=False)
-                parts=[]
-                keys=[]
-                for plane_index,plane in enumerate(planes):
-                    for key,block in sorted(plane.trace_prediction.items()):
-                        keys.append((plane_index,*key,len(block)))
-                        parts.append(block)
-                    plane.trace_prediction=None
-                np.savez(out/('prediction-%02d.npz'%(step+1)),keys=np.asarray(keys,dtype='<i8'),
-                         values=np.concatenate(parts) if parts else np.empty(0,'<f8'))
+                write_predictions(out/('prediction-%02d.npz'%(step+1)), planes)
             if args.fixture:np.testing.assert_allclose(image,data['trace'][step],rtol=2e-11,atol=1e-12)
         elapsed=clock()-t
-        row=dict(iteration=it,subset=sub+1,subsetWallSeconds=elapsed,postAndClearSeconds=posted-t,imageSendSeconds=t1-image_model_forward_done if image_model is not None else t1-posted,
-                 forwardSeconds=t2-t1,exchangeRatioSeconds=t3-t2,backwardSeconds=t4-t3,
-                 correctionReturnSeconds=t5-t4,updateSeconds=elapsed-((image_model_back_done if image_model is not None else t5)-t),applicationMessageBytes=w.bytes-prior)
-        if row['applicationMessageBytes']!=2*(image_bytes+prediction_bytes[sub]):
+        payload=sum(prediction_bytes[native] for native in bins)
+        row=dict(iteration=it,subset=sub+1,subsetWallSeconds=elapsed,postAndClearSeconds=post,imageSendSeconds=image_send,
+                 forwardSeconds=forward,exchangeRatioSeconds=exchange,backwardSeconds=backward,
+                 correctionReturnSeconds=t5-t4,updateSeconds=elapsed-(image_model_back_done-t),applicationMessageBytes=w.bytes-prior)
+        if row['applicationMessageBytes']!=2*(image_bytes+payload):
             raise RuntimeError('Unexpected per-subset MPI payload')
         row.update(forwardGeometryKernelSeconds=forward_geometry,forwardResponseKernelSeconds=forward_response,
-                   backwardGeometryKernelSeconds=store.geometrySeconds,backwardResponseKernelSeconds=store.responseSeconds)
+                   backwardGeometryKernelSeconds=backward_geometry,backwardResponseKernelSeconds=backward_response)
         if corrected:
             for enabled, prefix in ((apply_range,'range'), (apply_angular,'angular')):
                 if enabled:
                     for phase in ('ForwardSeconds','TransposeSeconds'):
                         key = prefix+phase
                         row[key] = image_model.seconds[key] if not rank else 0.
-        row.update(routes.phaseTimes)
+        row.update(phases)
         if rank:
-            row.update(predictionReadyAfterImageSeconds=routes.workerSendStart-t1,
+            row.update(predictionReadyAfterImageSeconds=ready,
                        correctionReadyAfterRatiosSeconds=t4-t3,correctionSendSeconds=t5-t4)
         else:
             row.update(predictionReadyAfterImageSeconds=None,correctionReadyAfterRatiosSeconds=None,correctionSendSeconds=0.)
-        row.update(imageOutBytes=image_bytes,predictionInBytes=prediction_bytes[sub],
-                   ratioOutBytes=prediction_bytes[sub],correctionInBytes=image_bytes)
+        row.update(imageOutBytes=image_bytes,predictionInBytes=payload,
+                   ratioOutBytes=payload,correctionInBytes=image_bytes)
         row.update({k:v-before[k] for k,v in store.io.items()})
         if timed_acq:row.update(memory.end())
         records.append(row)
         if not rank:
-            print('Iteration {} subset {}/8: {:.2f}s'.format(it,sub+1,elapsed),flush=True)
-            if sub==7 or step+1==args.updates:
-                name='iteration-{:02d}.nii'.format(it) if sub==7 else 'update-{:02d}.nii'.format(step+1)
+            print('Iteration {} subset {}/{}: {:.2f}s'.format(it,sub+1,subsets,elapsed),flush=True)
+            if sub==subsets-1:
+                name='iteration-{:02d}.nii'.format(it)
                 export(out/name,image.reshape(shape),cfg,sel);images.append(name)
                 iteration_times.append(sum(r['subsetWallSeconds'] for r in records if r['iteration']==it))
             atomic(out/'progress.json',dict(mode=mode,completedUpdates=step+1,subsets=records,images=images))
     warm={k:v-setup_io[k] for k,v in store.io.items()}
-    expected=0 if args.ultrafast or store.fly else 2*sum(bool(group[step%8]) for group in store.active for step in range(args.updates))
+    expected=0 if args.ultrafast or store.fly else 2*sum(bool(group[step%8]) for group in store.active for step in range(8*iterations))
     if store.keep_last:
-        saved=sum(any(group[step%8] for group in store.active) for step in range(args.updates))
+        saved=sum(any(group[step%8] for group in store.active) for step in range(8*iterations))
         if saved!=store.reusedGroups:raise RuntimeError('Group reuse count differs from plan')
         expected-=saved
     if warm['geometryLoads']!=expected or ((args.ultrafast or store.fly) and any(warm.values())):
@@ -346,7 +421,8 @@ def solve(args,w):
         print('rank',*records[0],sep='\t',file=f)
         for r in ranks:
             for row in r['subsets']:print(r['rank'],*row.values(),sep='\t',file=f)
-    job=dict(complete=True,mode=mode,completedUpdates=args.updates,nodes=len(set(r['host'] for r in ranks)),
+    job=dict(complete=True,iterations=iterations,subsets=subsets,
+        measurementAccess='resident' if resident else 'loaded',mode=mode,completedUpdates=args.updates,nodes=len(set(r['host'] for r in ranks)),
         totalRanks=w.size,ranksPerNode=args.ranks_per_node,threads=args.threads,
         operator=manifest['identity']['operator'] if manifest else OPERATOR,keepLastGroupRequested=args.keep_last_group,auditPolicy='strict',
         excludedSignalTotals=None, matchedReadout=str(readout.resolve()) if readout else None,
@@ -396,7 +472,7 @@ def solve(args,w):
         job['geometricDetector']=dict(countsSha256=counts_sha,
             energyEfficiency=bool(flags.get('energyEfficiency')),detectorPsf=bool(flags.get('detectorPsf')),
             acquisitionEffects=list(manifest['identity']['detectorModels']),
-            omittedBySubset=[dict(iteration=i//8+1,subset=s+1,bins=n,signal=v*exposure)
+            omittedBySubset=[dict(iteration=i//subsets+1,subset=s+1,bins=n,signal=v*exposure)
                              for i,(s,n,v) in enumerate(routes.unsupported_psf)])
     if manifest and 'crystalVariation' in manifest['identity']:
         profile = st['r'].get('crystalNormalization') if flags.get('crystalNormalization') else None
@@ -415,7 +491,7 @@ def solve(args,w):
             expectedScatter=scatter.after*exposure,units='counts' if 'physicalCounts' in manifest else 'projection units',
             maxOmitted=max((x['omitted']*exposure for x in routes.zero_scatter),default=0.))
     if randoms is not None:
-        skipped_updates = [dict(iteration=i//8+1,subset=row['subset'],bins=row['bins'],
+        skipped_updates = [dict(iteration=i//subsets+1,subset=row['subset'],bins=row['bins'],
             observedCounts=row['observationsOverExposure']*manifest['physicalCounts']['exposureSeconds'])
             for i,row in enumerate(routes.zero_primary)]
         job['randoms'] = dict(applied=bool(use_randoms),countsSha256=counts_sha,**randoms.identity,

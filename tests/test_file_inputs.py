@@ -122,7 +122,11 @@ class FileInputs(unittest.TestCase):
         self.assertTrue(inputs.reconstruction(self.root / 'recon-on.json')['corrections']['empiricalDetector'])
         self.assertFalse(inputs.reconstruction(self.root / 'recon-off.json')['corrections']['empiricalDetector'])
         doc = self.read('recon-on.json')
-        for invalid in (dict(iterations=1), dict(subsets=4), dict(algorithm='other'),
+        for s in (1, 2, 4, 8):
+            recipe = dict(doc, iterations=2, subsets=s)
+            self.assertEqual(inputs.reconstruction(self.write('valid.json', recipe))['subsets'], s)
+        for invalid in (dict(iterations=0), dict(iterations=True), dict(iterations=1.5),
+                        dict(subsets=3), dict(subsets=0), dict(subsets=True), dict(algorithm='other'),
                         dict(corrections={}), dict(corrections=dict(doc['corrections'], scatter='yes'))):
             with self.assertRaises(ValueError):
                 inputs.reconstruction(self.write('bad.json', dict(doc, **invalid)))

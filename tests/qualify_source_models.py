@@ -59,10 +59,13 @@ def run(root):
                 np.testing.assert_allclose(block, expected[faces], rtol=2e-11, atol=2e-12)
             compare(root/'onfly/recon-02', corrected)
         frozen = snapshot(out)
-        replay = reconstruct(scanner=opts['scanner'], input=out, settings=opts['recon'][1],
+        replay = reconstruct(scanner=opts['scanner'], input=out, settings=opts['recon'],
                              strategy=strategy, output=root/(strategy+'-replay'), ranks=2, trace=True)
-        compare(corrected, replay, exact=True)
-        assert read(replay/'reqon-readout.json')['action'] == 'reused'
+        # A later stage needs #3 even when the first stage omits it.
+        for ref in (plain, corrected):
+            compare(ref, replay/ref.name, exact=True)
+            assert read(replay/ref.name/'reqon-readout.json')['action'] == 'reused'
+        assert read(replay/'recon-02/summary.json')['measurementAccess'] == 'resident'
         assert frozen == snapshot(out)
         assert original == snapshot(stored)
 

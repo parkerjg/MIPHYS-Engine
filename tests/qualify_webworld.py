@@ -66,6 +66,13 @@ def run(root):
         assert read(target/'summary.json')['measuredSha'] == read(root/f'original-{i}/summary.json')['measuredSha']
         compare(root/f'original-{i}', target, exact=True)
         assert snapshot(acq) == frozen
+    combined = reconstruct(input=acq, settings=recipes, output=root/'both', ranks=2, trace=True)
+    for i in (1, 2):
+        ref = combined/f'recon-{i:02d}'
+        compare(root/f'original-{i}', ref, exact=True)
+        assert read(ref/'reqon-readout.json')['readoutSha256'] == seal['readoutSha256']
+    assert read(combined/'recon-02/summary.json')['measurementAccess'] == 'resident'
+    assert snapshot(acq) == frozen
     assert len(list(iter_counts(folder))) == 120
     print('PASS two inline references, source unchanged and no acquisition')
 

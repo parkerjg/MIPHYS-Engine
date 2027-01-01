@@ -180,7 +180,12 @@ def prepare(args, scanning, plan, release):
     if out.exists() or args.output.is_symlink():
         raise FileExistsError(f'Choose a new output directory. Already exists at {out}')
     data = replay = None
-    recipes = [inputs.reconstruction(p) for p in (args.recon if scanning else [args.settings])]
+    paths = args.recon if scanning else args.settings
+    if isinstance(paths, (str, os.PathLike)):
+        paths = [paths]
+    if not scanning and not paths:
+        raise ValueError('Provide at least one reconstruction recipe')
+    recipes = [inputs.reconstruction(p) for p in paths]
     if scanning:
         acq = out
         readout = acq/'readout'
@@ -240,7 +245,7 @@ def prepare(args, scanning, plan, release):
     if mem['planningOnly']:
         print('Pair inventory and exact route memory will be checked in MPI.', flush=True)
     for index, recipe in enumerate(recipes, 1):
-        print(f"Reconstruction {index} | OSEM 3 x 8 | {recipe['corrections']}", flush=True)
+        print(f"Reconstruction {index} | OSEM {recipe['iterations']} x {recipe['subsets']} | {recipe['corrections']}", flush=True)
     if args.check:
         print('Input and layout checks passed. No output created.', flush=True)
         return
@@ -262,9 +267,9 @@ def prepare(args, scanning, plan, release):
         folders = [acq / 'ab6'] + [out / f'recon-{i+1:02d}' for i in range(len(recipes))]
         recipes.insert(0, dict(iterations=3, subsets=8, corrections=forward))
     else:
-        folders = [out]
+        folders = [out] if len(recipes) == 1 else [out / f'recon-{i+1:02d}' for i in range(len(recipes))]
     for folder, recipe in zip(folders, recipes):
-        if scanning:
+        if folder != out:
             folder.mkdir()
         atomic(folder / 'request.json', _stage_request(acq, q, recipe))
         atomic(folder / 'scanner-plan.json', scanner)
@@ -280,7 +285,7 @@ def prepare(args, scanning, plan, release):
     receipt = read(RECEIPT)
     if receipt.get('drivers') == drivers and receipt.get('runtime') == release:
         config['engineCommit'] = receipt.get('engineCommit')
-    atomic(folders[0] / 'file-inputs.json', dict(
+    atomic((folders[0] if scanning else out) / 'file-inputs.json', dict(
         contract=SEAL if data and data.web else DATASET,
         **{key: q[key] for key in ('sceneSha256', 'sourceSha256', 'scannerSha256', 'nativeActivitySha256') if key in q},
         **({'measurement': data.provenance()} if data else {}),
@@ -345,5 +350,5 @@ def launch(args, scanning, plan):
             print(f'Failed to distribute the saved scanner: {exc}', file=sys.stderr, flush=True)
             w.lib.die()
             raise
-    workspace = Path(config['stages'][0]['folder'])
+    workspace = Path(config['stages'][0]['folder']) if scanning else args.output.resolve()
     execute(config, workspace, trace=args.trace, wire=w)
