@@ -1,4 +1,4 @@
-# HD I/O audit for Engine v0.8.1
+# HD I/O audit for Engine v0.8.2
 
 The [inventory](hd-io.csv) covers the 171 runtime entries and the Python drivers and modules. Regenerate it with `python3 tests/inventory_hd_io.py > docs/hd-io.csv`. A static call site may use a RAM buffer. The inventory does not measure Lustre wait time or actual I/O.
 

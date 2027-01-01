@@ -4,7 +4,7 @@ import os
 import subprocess
 import sys
 
-__version__ = '0.8.1'
+__version__ = '0.8.2'
 ROOT = Path(__file__).resolve().parents[1]
 
 
@@ -40,13 +40,15 @@ def _run(command, scanner, settings, output, strategy, projector, ranks, memory_
 
 
 def acquire(*, scanner, source, settings, output, scene=None, recon=(), strategy='onfly',
-            projector=None, ranks=1, memory_gib=8, check=False, trace=False):
+            projector=None, ranks=1, memory_gib=8, check=False, trace=False, support_background_cm_inv=None):
     """Acquire into a new directory. Supply an ordered sequence of inline recipes."""
     if isinstance(recon, (str, os.PathLike)):
         recon = [recon]
     extra = ['--source', os.fspath(source)]
     if scene is not None:
         extra.extend(['--scene', os.fspath(scene)])
+    if support_background_cm_inv is not None:
+        extra.extend(['--support-background-cm-inv', str(support_background_cm_inv)])
     for path in recon:
         extra.extend(['--recon', os.fspath(path)])
     return _run('acquisition.py', scanner, settings, output, strategy, projector,

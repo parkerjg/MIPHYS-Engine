@@ -29,12 +29,28 @@ def rasterize(base,source,geometry,out,progress):
         if digest(path)!=voxel['sha256']:raise ValueError('Frozen mu-map checksum mismatch')
         native=mm(path,'<f4')
     shapes=desc['shapes'];last=time.monotonic()
+    contact=voxel and voxel.get('composition')=='support-contact-v1'
+    if contact:background=np.float32(voxel['supportBackgroundCmInv'])
     for begin in range(0,count,262144):
         ids=np.arange(begin,min(count,begin+262144));xyz=np.column_stack((ids%dims[0],ids//dims[0]%dims[1],ids//(dims[0]*dims[1])));points=low+(xyz+.5)*spacing
         values=np.zeros(len(ids));occupied=np.zeros(len(ids),bool)
         if native is not None:
-            pos=np.floor((points-aff[:,3])@inv.T+.5).astype(np.int64);inside=np.all((pos>=0)&(pos<vd),axis=1);v=pos[inside];values[inside]=native[v[:,0]+vd[0]*(v[:,1]+vd[1]*v[:,2])].astype(np.float64)/10.;occupied[inside]=True
+            pos=np.floor((points-aff[:,3])@inv.T+.5).astype(np.int64);inside=np.all((pos>=0)&(pos<vd),axis=1);v=pos[inside]
+            sampled=native[v[:,0]+vd[0]*(v[:,1]+vd[1]*v[:,2])]
+            values[inside]=sampled.astype(np.float64)/10.
+            occupied[inside]=sampled!=background if contact else True
         for shape in shapes:
+            if contact:
+                # Segments are disjoint along X. Test Y and Z only within
+                # the segment, preserving the foreground at surface contact.
+                center,half=shape['center'],shape['half']
+                dx=points[:,0]-center[0]
+                candidates=np.flatnonzero((dx>=-half[0])&(dx<half[0])&~occupied)
+                dy=points[candidates,1]-center[1]
+                dz=points[candidates,2]-center[2]
+                mask=(dy>=-half[1])&(dy<half[1])&(dz>=-half[2])&(dz<half[2])
+                values[candidates[mask]]=shape['mu']
+                continue
             p=points-shape['center'];kind=shape['type']
             if kind=='box':
                 half=np.asarray(shape['half']);inside=np.all((p>=-half)&(p<half),axis=1)

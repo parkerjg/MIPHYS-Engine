@@ -27,8 +27,7 @@ if [[ $1 == --check ]]; then
         memory=$4
         shift 4
     fi
-    [[ $# == 1 ]] || { echo 'Supply one experiment ZIP after the check options.' >&2; exit 2; }
-elif [[ $# == 1 && -n ${SLURM_JOB_ID:-} ]]; then
+elif [[ -n ${SLURM_JOB_ID:-} ]]; then
     check=0
     cd "$SLURM_SUBMIT_DIR"
     nodes=${SLURM_JOB_NUM_NODES:?}
@@ -36,6 +35,13 @@ elif [[ $# == 1 && -n ${SLURM_JOB_ID:-} ]]; then
     memory=$(( ${SLURM_MEM_PER_NODE:?} / 1024 ))
 else
     echo 'Use bash examples/br200-hd.sbatch --check FILE.zip or sbatch -A ACCOUNT examples/br200-hd.sbatch FILE.zip' >&2
+    exit 2
+fi
+contact=()
+if [[ $# == 3 && $2 == --support-background-cm-inv ]]; then
+    contact=("$2" "$3")
+elif [[ $# != 1 ]]; then
+    echo 'Supply one experiment ZIP, optionally followed by --support-background-cm-inv MU.' >&2
     exit 2
 fi
 [[ -f acquisition.py && -f $1 ]] || { echo 'Run from the Engine checkout with a readable experiment ZIP.' >&2; exit 2; }
@@ -64,7 +70,7 @@ shopt -s nullglob
 recipes=("$f"/recon-??.json)
 args=(--nodes "$nodes" --ranks-per-node "$per" --memory-gib "$memory" --strategy onfly
       --scanner "$f/scanner.json" --scene "$f/scene.json" --source "$f/source.json"
-      --settings "$f/acquisition.json" --output "$work/acq")
+      --settings "$f/acquisition.json" --output "$work/acq" "${contact[@]}")
 for recipe in "${recipes[@]}"; do args+=(--recon "$recipe"); done
 if ((check)); then
     python3 acquisition.py --check "${args[@]}"
@@ -85,7 +91,7 @@ status = read('acq/ab6/batch-status.json')
 doc = read('inputs/experiment.json')
 print(json.dumps(status, indent=2))
 if (status['stage'] != 'complete' or status['done'] != len(doc['reconstructions']) + 1
-        or status['engineCommit'] != sys.argv[2] or status['engineVersion'] != '0.8.1'):
+        or status['engineCommit'] != sys.argv[2] or status['engineVersion'] != '0.8.2'):
     raise SystemExit('Check completion or build identity')
 for i, name in enumerate(doc['reconstructions'], 1):
     s = read(f'acq/recon-{i:02d}/summary.json')

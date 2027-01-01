@@ -416,7 +416,11 @@ def attenuation_descriptor(source, folder):
     if 'attenuationSupport' in source:
         shapes = support_shapes(dict(scene=dict(objects=[source['attenuationSupport']])))
         frozen.update(additionalShapes=shapes, composition='disjoint-map-and-analytic-v292')
-        validate_additional_shapes(frozen)
+        if 'supportBackgroundCmInv' in source:
+            frozen.update(composition='support-contact-v1', supportBackgroundCmInv=source['supportBackgroundCmInv'])
+            frozen['supportContact'] = validate_additional_shapes(frozen, mu)
+        else:
+            validate_additional_shapes(frozen)
     return frozen
 
 

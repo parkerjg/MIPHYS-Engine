@@ -48,7 +48,7 @@ def plan(folders, scanning, input_path, runtime_sha):
         stages.append(dict(folder=str(folder), **{k: sha(p) for k, p in files.items()}))
     q = read(acq / "request.json")
     if q.get("kind") != "acquisition" or q.get("mcAbsolute") or q.get("mcExperiment"):
-        raise ValueError("v0.8.1 accepts only discrete HD acquisitions")
+        raise ValueError("v0.8.2 accepts only discrete HD acquisitions")
     if q.get('mergedProjectorV286',{}).get('onFlyPairs') and initial['mode'] != 'onfly':
         raise ValueError("A pair-only acquisition requires On-the-fly")
     if scanning:
@@ -77,7 +77,7 @@ def plan(folders, scanning, input_path, runtime_sha):
 
 
 def main(scanning):
-    p = argparse.ArgumentParser(description="MIPHYS v0.8.1 HD " +
+    p = argparse.ArgumentParser(description="MIPHYS v0.8.2 HD " +
                                 ("acquisition, with optional inline OSEM" if scanning else "OSEM reconstruction"))
     p.allow_abbrev = False
     p.add_argument("stage", nargs="?", type=Path, help="Legacy prepared AB6 stage directory")
@@ -87,6 +87,8 @@ def main(scanning):
     if scanning:
         p.add_argument("--source", type=Path, help="Source JSON and activity grid")
         p.add_argument("--scene", type=Path, help="Physical grid, placement and optional attenuation map JSON")
+        p.add_argument("--support-background-cm-inv", type=float, metavar="MU",
+                       help="Allow surface contact with a support. Declare the exact exterior coefficient in cm^-1")
         p.add_argument("--recon", action="append", type=Path, default=[], metavar="RECIPE",
                        help="Run this reconstruction in the acquisition allocation (repeatable, in order)")
     else:
@@ -124,7 +126,7 @@ def main(scanning):
         except (OSError, ValueError, KeyError, TypeError, RuntimeError, MemoryError) as exc:
             p.error(str(exc))
     if any(getattr(args, field, None) is not None for field in
-           ("scanner", "source", "scene", "settings", "output", "strategy", "projector",
+           ("scanner", "source", "scene", "support_background_cm_inv", "settings", "output", "strategy", "projector",
             "nodes", "ranks_per_node", "memory_gib")) or getattr(args, "recon", None):
         p.error("Use file arguments or an existing stage, separately")
     folders = [x.resolve() for x in [args.stage] + args.then]

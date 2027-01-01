@@ -96,9 +96,17 @@ For example, this map has decreasing Y and a center at the origin. The NPY shape
 }
 ```
 
-One optional axis-aligned effective hardware support can accompany an explicitly placed map. For a `box` omit `sagittaCm` and `segmentCount`. For a `curved-slab` the sagitta must be nonnegative and less than half the width. Use 8 to 256 segments. The engine checks each segment against the full map bounds, including air. Resolve overlaps in a combined voxel map before export.
+One optional axis-aligned effective hardware support can accompany an explicitly placed map. For a `box` omit `sagittaCm` and `segmentCount`. For a `curved-slab` the sagitta must be nonnegative and less than half the width. Use 8 to 256 segments. By default, each segment must be disjoint from the full voxel map, including air.
 
 The primary projector samples the original map and the support on the existing padded attenuation grid. Singles integrate the voxel paths and the support segments directly. #4 object scatter uses the native material labels only. Hardware attenuation at 511 keV supplies no elemental composition or scatter model. The full voxel map must fit the native field of view for #4.
+
+### Support contact
+
+For an axis-aligned attenuation grid and a table under the object (negative scanner Y), `acquisition.py --support-background-cm-inv MU` enables surface contact. The Python API accepts `support_background_cm_inv=MU`. For the Slurm example append the option after the ZIP in both the check and submission. Use the actual exterior coefficient in cm⁻¹ from the material definition. The value must equal the minimum stored voxel coefficient when represented as float32. Zero is valid for vacuum. This is an explicit material assignment by equality. Only use it if all intersecting voxels of that value represent exterior material.
+
+The table occupies space outside the map and displaces the declared exterior only where their paths intersect. All other voxel values retain their entire physical extent. A segment may touch the lower half of the first foreground voxel layer. Reaching any intersected foreground voxel's center plane in Y stops the run. For a deeper collision, change the physical placement or provide one resolved composite volume. The policy leaves the source, material labels and original attenuation samples untouched. The primary projector uses the existing padded-grid center rule. The single-photon integral resolves fractional intersections along each segment.
+
+The acquisition request records the input coefficient, displaced background volume, retained foreground volume and maximum contact depth. ReQon reuses the policy with the sealed measurement. An acquisition with #3 enabled still permits independent reconstruction recipes with attenuation correction disabled.
 
 ## Transport archive
 

@@ -1,5 +1,9 @@
 # HD numerical qualification
 
+## Version 0.8.2 support contact
+
+The attenuation grid tests compare the primary samples and independent integrals for forward and reversed rays crossing a solid wall and a gas-filled edge. They check rejection of a wrong exterior value, ambiguous placement, rotated grids and deeper overlap. The default behavior continues to reject intersecting envelopes unless contact is explicitly enabled.
+
 ## Version 0.8.1 attenuation inputs
 
 Run `python3 -m unittest discover -s tests`. The attenuation tests cover the original aligned form, independent dimensions, a reversed Y axis, translated voxel centers, disjoint box and curved supports, invalid affines, overlap rejection, primary grid sampling and single-photon path lengths. The directional singles test compares both rate vectors exactly across uneven partitions with migration between owners. Use `python3 tests/qualify_backgrounds.py` after building for multi-process background and replay checks.

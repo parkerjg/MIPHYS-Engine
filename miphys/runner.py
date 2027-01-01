@@ -46,6 +46,11 @@ def _new(args, acq, device):
         raise ValueError('Acquisition #12 requires a scanner calibration')
     if spec['attenuation'] and src['attenuation'] is None:
         raise ValueError('Acquisition #3 requires an attenuation map')
+    background = getattr(args, 'support_background_cm_inv', None)
+    if background is not None:
+        if not spec['attenuation'] or 'attenuationSupport' not in src:
+            raise ValueError('Support contact requires #3, an explicit voxel map and a hardware support')
+        src['supportBackgroundCmInv'] = background
     if spec.get('scatter') and 'attenuationGeometry' in src:
         # Check the same full-envelope condition as runtime before allocating MPI.
         from miphys_scatter_pipeline_v94 import validate_domain
@@ -81,7 +86,10 @@ def _new(args, acq, device):
         # Support placement belongs to this acquisition, never to the scanner
         # plan or the detector-pair identity.
         q['experiment'] = dict(scene, scene=dict(objects=[src['attenuationSupport']]))
-        inputs.attenuation_descriptor(src, acq)
+        frozen = inputs.attenuation_descriptor(src, acq)
+        if 'supportContact' in frozen:
+            print('Support contact | preserved foreground, table replaces declared background |',
+                  frozen['supportContact'], flush=True)
         print('Support included in #3 primary and singles attenuation.'
               + (' Object scatter uses the labelled volume only.' if spec.get('scatter') else ''), flush=True)
     if ram:

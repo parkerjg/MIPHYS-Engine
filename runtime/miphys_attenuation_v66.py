@@ -39,12 +39,16 @@ def descriptor(base,request):
  if voxel:voxel={k:v for k,v in voxel.items() if k not in ('additionalShapes','composition')}
  shapes=[{k:v for k,v in shape.items() if k!='id'} for shape in attenuation_shapes(experiment,skip_voxel=bool(voxel))]
  if voxel and shapes:
-  voxel={**voxel,'additionalShapes':shapes,'composition':'disjoint-map-and-analytic-v292'}
+  contact='supportBackgroundCmInv' in voxel
+  voxel={**voxel,'additionalShapes':list(shapes) if contact else shapes,'composition':'support-contact-v1' if contact else 'disjoint-map-and-analytic-v292'}
   from miphys_voxel_attenuation_v68 import validate_additional_shapes
-  validate_additional_shapes(voxel)
+  if not contact:validate_additional_shapes(voxel)
  if voxel:
   from miphys_voxel_attenuation_v68 import prepare
-  prepare(base,voxel)
+  path=prepare(base,voxel)
+  if 'supportBackgroundCmInv' in voxel:
+   if not shapes:raise ValueError('Missing frozen attenuation support')
+   validate_additional_shapes(voxel,np.memmap(path,dtype='<f4',mode='r'))
 
  shapes.sort(key=lambda shape:json.dumps(shape,sort_keys=True))
  code=Path(__file__).parent

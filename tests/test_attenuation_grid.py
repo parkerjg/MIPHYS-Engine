@@ -144,6 +144,56 @@ class AttenuationGrid(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.scene(dict(units='cm^-1', values=self.mu[:, :, :2].tolist(), support=box))
 
+    def contact_scene(self, top=-1.75, exterior=.0001):
+        # A flat 1 mm support enters the bottom of the 2 mm cells by
+        # 0.25 mm. One column is exterior gas, the next contains material.
+        box = dict(type='box', sizeCm=[.3, .1, .3], centerCm=[.2, (top-.5)/10, 0], mu511CmInv=.12)
+        return dict(attenuationSupport=inputs._support(box),
+                    attenuationGeometry=dict(dims=[3, 2, 1], affineMm=self.map['affineMm']),
+                    attenuation=np.array([[[.02]*3, [exterior, .11, .11]]], dtype='<f4'))
+
+    def test_contact_is_explicit_and_checks_solid_depth(self):
+        scene = self.contact_scene()
+        with self.assertRaisesRegex(ValueError, 'intersects'):
+            inputs.attenuation_descriptor(scene, self.root)
+        for bg in (0., .11, float('nan'), -1., .00010001):
+            with self.subTest(bg=bg), self.assertRaises(ValueError):
+                inputs.attenuation_descriptor(dict(scene, supportBackgroundCmInv=bg), self.root)
+        for top in (-1., -.9, 0., 1.5):
+            with self.subTest(top=top), self.assertRaisesRegex(ValueError, 'foreground'):
+                inputs.attenuation_descriptor(dict(self.contact_scene(top), supportBackgroundCmInv=.0001), self.root)
+        rotated = self.contact_scene()
+        rotated['attenuationGeometry']['affineMm'] = [1,.1,0,1,0,-2,0,1,0,0,3,0]
+        with self.assertRaisesRegex(ValueError, 'axis-aligned'):
+            inputs.attenuation_descriptor(dict(rotated, supportBackgroundCmInv=.0001), self.root)
+        self.assertFalse((self.root/'attenuation.f32').exists())
+
+    def test_contact_keeps_material_and_replaces_exterior_once(self):
+        scene = dict(self.contact_scene(), supportBackgroundCmInv=.0001)
+        m = inputs.freeze_attenuation(scene, self.root)
+        self.assertEqual(m['supportContact']['maxContactMm'], .25)
+        self.assertEqual(m['supportContact']['retainedMaterialMm3'], 1.5)
+        self.assertEqual(m['supportContact']['displacedBackgroundMm3'], .75)
+        self.assertEqual(Path(m['path']).read_bytes(), scene['attenuation'].tobytes())
+        (self.root/'manifest.json').write_text('{}')
+        req = dict(response='geometric-density-v1', attenuationMap=m,
+                   experiment=dict(scene=dict(objects=[scene['attenuationSupport']])))
+        out = self.root/'mu.bin'
+        grid = dict(dims=[3,1,1], lowMm=[.5,-2.,-.5], spacingMm=[1.,.25,1.])
+        desc = rasterize(self.root, req, dict(grid=grid), out, lambda *a: None)
+        air, wall = scene['attenuation'][0,1,:2].astype(float)
+        upper = float(scene['attenuation'][0,0,0])
+        np.testing.assert_array_equal(np.fromfile(out,'<f8'), np.array([.12,wall,wall])/10.)
+        # The table completely displaces overlapping exterior gas. The
+        # foreground cell keeps its full thickness, leaving 0.75 mm of table.
+        a = np.array([[1.,-3.,0.],[2.,-3.,0.],[5.,-3.,0.]])
+        b = a+[0.,6.,0.]
+        expected = np.exp(-np.array([.12+1.75*air+2*upper, .75*.12+2*wall+2*upper, 0])/10.)
+        for src in (m, desc['voxelMap']):
+            op = VoxelTransmission(m['path'], src, in_memory=True)
+            np.testing.assert_allclose(op(a,b), expected, rtol=1e-14)
+            np.testing.assert_allclose(op(b,a), expected, rtol=1e-14)
+
 
 if __name__ == '__main__':
     unittest.main()

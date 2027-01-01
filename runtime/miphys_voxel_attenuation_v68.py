@@ -46,8 +46,108 @@ def prepare(base,m):
    if tmp.exists():tmp.unlink()
  return p
 
-def validate_additional_shapes(m):
+def _contact(m, data):
+    """Verify a table approached from -Y, including fractional boundary cells."""
+    dims, a = metadata(m)
+    step = np.diag(a[:, :3])
+    if np.any(a[:, :3] != np.diag(step)):
+        raise ValueError('Support contact needs an axis-aligned map in scanner coordinates')
+    bg = m['supportBackgroundCmInv']
+    if (type(bg) not in (int, float) or not 0 <= bg <= float(np.finfo('f4').max)
+            or (bg > 0 and np.float32(bg) == 0)):
+        raise ValueError('Invalid support background coefficient')
+    # The map is stored in float32. Equality with the explicit exterior
+    # material is exact in that representation, never a low-mu threshold.
+    mu = np.asarray(data).reshape(tuple(dims[::-1]))
+    background = np.float32(bg)
+    if mu.min() != background or (background > 0 and mu.max() == background):
+        raise ValueError('Declared support background does not match the minimum of a nonuniform map')
+    axes = [a[k, 3] + np.arange(n)*step[k] for k, n in enumerate(dims)]
+    half = abs(step)/2
+    high_x = -np.inf
+    volume = contact = depth = 0.
+    shapes = m['additionalShapes']
+    if not shapes:
+        raise ValueError('Missing attenuation support')
+    for s in shapes:
+        if s['type'] != 'box' or s['mu'] <= float(background)/10:
+            raise ValueError('Contact requires support boxes denser than the declared exterior')
+        c, h = np.asarray(s['center']), np.asarray(s['half'])
+        lo, hi = c-h, c+h
+        if lo[0] < high_x - 1e-8:
+            raise ValueError('Support segments must be ordered and disjoint in X')
+        high_x = hi[0]
+        widths = [np.minimum(axis+half[k], hi[k])-np.maximum(axis-half[k], lo[k])
+                  for k, axis in enumerate(axes)]
+        x, y, z = [np.flatnonzero(d > 1e-8) for d in widths]
+        if not (x.size and y.size and z.size):
+            continue
+        # Inspect full voxel extents, including grazing intersections. Only
+        # contact below the centre of the first solid layer is admissible.
+        # Process one Y plane at a time, with bounded temporaries.
+        dx, dy, dz = (w[i] for w, i in zip(widths, (x,y,z)))
+        batch = max(1, 262144//len(x))
+        for j, width in zip(y, dy):
+            penetration = float(hi[1] - (axes[1][j]-half[1]))
+            for start in range(0, len(z), batch):
+                part = slice(start, start+batch)
+                solid = mu[z[part,None], j, x] != background
+                if solid.any():
+                    if hi[1] >= axes[1][j]:
+                        raise ValueError(f'Support crosses a foreground voxel centre at Y = {axes[1][j]:g} mm. '
+                                         'Review placement or supply a resolved combined map.')
+                    depth = max(depth, penetration)
+                    contact += float(width * (dz[part] @ (solid @ dx)))
+                volume += float(width * dz[part].sum() * dx.sum())
+    return dict(backgroundCmInv=float(bg), displacedBackgroundMm3=round(volume-contact, 6),
+                retainedMaterialMm3=round(contact, 6), maxContactMm=round(depth, 9))
+
+
+def _support_intervals(a, b, shapes):
+    """Store only segments crossed by at least one ray in this batch."""
+    from cached_effects import shape_interval
+    intervals = []
+    total = np.zeros(len(a))
+    for shape in shapes:
+        lo, hi = shape_interval(a, b, shape)
+        if np.any(hi > lo):
+            total += (hi-lo)*shape['mu']
+            intervals.append((lo, hi, shape['mu']))
+    return total*np.linalg.norm(b-a, axis=1), intervals
+
+
+def _remove_overlap(terms, rows, ix, length, mid, scale, background, air, intervals):
+    """Charge each physical interval once, including fractional voxel chords."""
+    distance, grid_length = scale
+    delta = length/(2*grid_length[rows])
+    left, right = mid-delta, mid+delta
+    for lo, hi, support_mu in intervals:
+        hit = np.flatnonzero(hi[ix] > lo[ix])
+        if not len(hit):
+            continue
+        # Chords are grouped by ray. Avoid expanding every support interval
+        # against all the chords of rays that miss it.
+        start = np.searchsorted(rows, hit)
+        stop = np.searchsorted(rows, hit, side='right')
+        for first, last in zip(start, stop):
+            if first == last:
+                continue
+            ray = rows[first]
+            sl = slice(first, last)
+            overlap = np.maximum(0., np.minimum(right[sl], hi[ix[ray]]) -
+                                 np.maximum(left[sl], lo[ix[ray]]))
+            terms[sl] -= overlap * distance[ray] * np.where(background[sl], air, support_mu)
+
+
+def validate_additional_shapes(m, data=None):
  """Conservative separation guard: never silently double-count map materials."""
+ if 'supportBackgroundCmInv' in m:
+  if m.get('composition')!='support-contact-v1' or data is None:
+   raise ValueError('Missing contact composition or attenuation samples')
+  result=_contact(m,data)
+  if 'supportContact' in m and result!=m['supportContact']:
+   raise ValueError('Frozen support contact differs from the supplied map')
+  return result
  dims,a=metadata(m)
  corners=np.array([[x,y,z] for x in [-.5,dims[0]-.5] for y in [-.5,dims[1]-.5] for z in [-.5,dims[2]-.5]])@a[:,:3].T+a[:,3]
  low=corners.min(axis=0);high=corners.max(axis=0)
@@ -55,11 +155,11 @@ def validate_additional_shapes(m):
   half=np.array(s['half'] if s['type']=='box' else [s['radius'],s['radius'],s.get('halfZ',s['radius'])])
   c=np.array(s['center'])
   if np.all(np.minimum(high,c+half)-np.maximum(low,c-half)>1e-8):
-   raise ValueError('Separate material intersects the mu-map bounds; provide a resolved combined map to avoid double counting. No material was omitted.')
+   raise ValueError('Separate material intersects the mu-map bounds. Check support placement. For contact with known exterior material, declare --support-background-cm-inv MU or supply a resolved combined map.')
 
 class VoxelTransmission:
  def __init__(self,path,m,*,in_memory=False,buffer=None):
-  self.additional_shapes=m.get('additionalShapes',[]);validate_additional_shapes(m)
+  self.additional_shapes=m.get('additionalShapes',[])
   self.dims,self.affine=metadata(m);self.inverse=np.linalg.inv(self.affine[:,:3])
   if in_memory:
    self.data=np.fromfile(path,dtype='<f4') if buffer is None else np.frombuffer(buffer,dtype='<f4')
@@ -68,6 +168,7 @@ class VoxelTransmission:
     raise ValueError('Invalid native attenuation map for singles')
   else:
    self.data=np.memmap(path,dtype='<f4',mode='r',shape=(int(np.prod(self.dims)),))
+  self.contact=validate_additional_shapes(m,self.data)
  def __call__(self,a,b):
   from miphys_siddon_part1 import chords
   a=np.asarray(a,dtype=float);b=np.asarray(b,dtype=float)
@@ -84,13 +185,24 @@ class VoxelTransmission:
    enter=np.maximum(enter,lo);leave=np.minimum(leave,hi)
   valid&=leave>enter;out=np.ones(len(a))
   # Bound temporary crossing arrays independently of map and scanner size.
+  if self.contact:
+   air=float(np.float32(self.contact['backgroundCmInv']))
+   support_tau,intervals=_support_intervals(a,b,self.additional_shapes)
   ids=np.flatnonzero(valid)
   for start in range(0,len(ids),64):
    ix=ids[start:start+64]
-   rows,vox,length=chords(p[ix],q[ix],self.dims,low,high,enter[ix],leave[ix])
-   ratio=np.linalg.norm(b[ix]-a[ix],axis=1)/np.linalg.norm(d[ix],axis=1)
-   tau=np.bincount(rows,weights=length*ratio[rows]*self.data[vox]/10.,minlength=len(ix))
-   out[ix]=np.exp(-tau)
+   result=chords(p[ix],q[ix],self.dims,low,high,enter[ix],leave[ix],return_midpoint=bool(self.contact))
+   rows,vox,length=result[:3]
+   physical=np.linalg.norm(b[ix]-a[ix],axis=1)
+   grid_length=np.linalg.norm(d[ix],axis=1)
+   ratio=physical/grid_length
+   terms=length*ratio[rows]*self.data[vox]/10.
+   if self.contact:
+    _remove_overlap(terms,rows,ix,length,result[3],(physical,grid_length),self.data[vox]==air,air/10.,intervals)
+   tau=np.bincount(rows,weights=terms,minlength=len(ix))
+   if self.contact:support_tau[ix]+=tau
+   else:out[ix]=np.exp(-tau)
+  if self.contact:return np.exp(-support_tau)
   if self.additional_shapes:
    from cached_effects import transmission
    out*=transmission(a,b,self.additional_shapes)
