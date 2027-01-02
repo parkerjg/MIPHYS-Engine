@@ -223,7 +223,7 @@ def _lookup(scanner, direct):
     return sum(sizes)
 
 
-def execution(scanner, nodes, ranks_per_node, memory_gib, *, acquire, stages=1,
+def execution(scanner, nodes, ranks_per_node, memory_gib, *, acquire, stages=1, monte_carlo=False,
               manifest=None, mode='onfly', randoms=False, corrections=None, physics=None, histories=0):
     """Make a common layout for sequential stages. Add per-stage paths at staging."""
     if mode not in ('onfly', 'conventional', 'ultrafast'):
@@ -285,6 +285,13 @@ def execution(scanner, nodes, ranks_per_node, memory_gib, *, acquire, stages=1,
     for i, flags in enumerate(recipes):
         generate = bool(acquire and i == 0)
         extra = shared
+        if monte_carlo:
+            if generate:
+                # Reserve a second marginal during compaction, sparse/dense
+                # timing counts and the coordinator's streaming sorter.
+                extra += (8 + 8*width)*blocks*pos**2 + 512*_MIB
+            elif direct or flags.get('empiricalDetector'):
+                extra += max(1, width if flags.get('tof') else 1)*blocks*((pos**2+7)//8+512)
         if physics.get('scatter'):
             extra += (192*histories if histories else 16*blocks*pos**2) + 512*_MIB
         if physics.get('rateEffects'):

@@ -59,6 +59,16 @@ def run(w, config, progress, *, workspace=ROOT, trace=False):
     stages = config['stages']
     first = Path(stages[0]['folder'])
     from ram_scanner import setup,fan,immutable
+    hm_meta = config.get("hm", {}).pop("_coordinator", None)
+    if config.get('hm'):
+        from miphys import monte_carlo
+        if not w.rank:
+            progress.update(stage='transport' if 'package' in config['hm'] else 'import', updated=time.time())
+            atomic(workspace/'batch-status.json', progress)
+        hm_meta = monte_carlo.start(w, config['hm'], hm_meta, Path(config['dataset']))
+        if not w.rank:
+            progress.update(stage='setup', listmodeSha256=hm_meta['sha256'], updated=time.time())
+            atomic(workspace/'batch-status.json', progress)
     setup(w,config,workspace)
     if config.get('background') and config.get('dataset'):
         inline.finish_backgrounds(w,config)
@@ -137,6 +147,10 @@ def run(w, config, progress, *, workspace=ROOT, trace=False):
     # Acquisition-only jobs release each block immediately after publication.
     handoff = observation_cache if scanning and len(stages)>1 else None
     session=Session(w.rank,job) if mode=='ultrafast' else None
+    # A measured listmode ingest does not touch the coefficient store.
+    # UltraFast starts its resident session on the first projection.
+    def projects(label):
+        return label != 'acquire' or not config.get('hm') or config['hm']['projectLoad']
     history=[]
     def start(label,index,folder):
         gc.collect()
@@ -154,10 +168,10 @@ def run(w, config, progress, *, workspace=ROOT, trace=False):
         os.chdir(folder)
         barrier(w)
         if mode=='onfly':io_audit.begin()
-        if session:session.begin(label)
+        if session and projects(label):session.begin(label)
     def finish(label):
         if mode=='onfly':io_audit.finish(w,workspace,label)
-        if session:
+        if session and projects(label):
             report(w,session,job,workspace,history,initial['ranks'])
             if not w.rank:
                 for key in ('geometryLoads','angularLoads','pairLoads','tableLoads','attenuationLoads'):
@@ -167,8 +181,11 @@ def run(w, config, progress, *, workspace=ROOT, trace=False):
     if job['pending']:
         start('acquire',0,first)
         pending=Path(job['pending'])
+        if config.get('hm'):
+            config['hm']['_coordinator'] = hm_meta
+            del hm_meta
         acquire(SimpleNamespace(execution_plan=first/'execution.json',build=ROOT,out=pending,
-                                inline=True,session=session,handoff=handoff,
+                                inline=True,session=session,handoff=handoff,hm=config.get('hm'),
                                 operator_cache=operator_cache if job['lastDirectional']>0 else None),w)
         finish('acquire')
         if not w.rank:

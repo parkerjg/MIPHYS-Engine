@@ -51,7 +51,7 @@ The [effect catalog](../miphys/effects.json) is data that Python, JavaScript and
 
 The scientific inputs are independent of MPI placement and the choice of resident, streamed or computed coefficients. The same readout can support several compatible reconstruction recipes. Transport-specific work belongs in the producer of those measurements. Execution-specific work, such as MPI distribution, native vector operations or browser workers, belongs in the implementation of the selected operators. A Monte Carlo producer should identify which effects were already simulated before any downstream operator is applied.
 
-This release executes HD. HM, BD and BM still have their existing implementations. No browser, Monte Carlo or vendor decoder is selected by these commands.
+HD and [Geant4 HM](geant4.md) share the reconstruction operators. The HM acquisition uses the Geant4 effect and digitizer receipts to check matching settings. Browser execution, a native MIPHYS transport model and vendor listmode decoding are outside this release.
 
 ## Reproduce the two combined tests
 

@@ -1,11 +1,11 @@
-# Publishing and using the HD release
+# Publishing and using the Engine release
 
 The canonical source for MIPHYS Engine is [parkerjg/MIPHYS-Engine](https://github.com/parkerjg/MIPHYS-Engine). Both the CLI and the optional WEBWORLD path execute the verified files in `runtime/`. No website account or network access is required to run an already downloaded standalone release.
 
 ## Reproduce a published version
 
 ```bash
-git clone --branch v0.10.1 --single-branch https://github.com/parkerjg/MIPHYS-Engine.git
+git clone --branch v0.11 --single-branch https://github.com/parkerjg/MIPHYS-Engine.git
 cd MIPHYS-Engine
 git rev-parse HEAD
 python3 build.py --verify

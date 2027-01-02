@@ -45,7 +45,7 @@ def open_measurement(directory):
     web = contract == SEAL
     if (q.get('kind') != 'acquisition' or q.get('inlineAb6Version') != 'experiment-ab6-inline-v2'
             or q.get('mcExperiment') or q.get('mcAbsolute') or contract not in (SEAL, FILE_CONTRACT)):
-        raise ValueError('ReQon requires a sealed discrete HD AB6 acquisition')
+        raise ValueError('ReQon requires a sealed Engine or WEBWORLD AB6 acquisition')
     readout = root / (WEB[bool(q['acquisitionPhysics'].get('empiricalDetector'))] if web else 'readout')
     if chosen not in (root, readout) or readout.resolve() != readout:
         raise ValueError('Select the original, matching acquisition or its detector readout')

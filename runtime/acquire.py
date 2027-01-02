@@ -183,6 +183,20 @@ def acquire(args, wire):
     st = state(settings['scannerRun'], plan, acquiring=True, wire=wire)
     if plan['incidentPairs'] != settings['incidentPairs']:
         raise ValueError('The execution plan and scanner have different LOR counts')
+    hm = getattr(args, 'hm', None)
+    if bool(st['q'].get('monteCarlo')) != bool(hm):
+        raise ValueError('The measurement method differs from the frozen acquisition')
+    if hm:
+        from miphys import monte_carlo
+        measured = monte_carlo.collect(wire, hm, st)
+        # Only a global coincidence processor needs an estimate of the primary
+        # load. Its reference projection must never generate the observations.
+        rate = st['q'].get('rateEffectsModel', {}).get('settings', {})
+        if not rate.get('coincidenceDeadTimeNs'):
+            if not wire.rank:
+                args.out.mkdir(parents=True, exist_ok=False)
+                monte_carlo.publish(args, st, plan, identity(st,plan), measured, {}, start)
+            return
     if wire.rank == 0:
         args.out.mkdir(parents=True, exist_ok=False)
         truth = load_truth(st)
@@ -231,7 +245,7 @@ def acquire(args, wire):
         raise RuntimeError('Acquisition mode mismatch')
     if store.fly and wire.lib.stage_barrier():raise RuntimeError('Missing rank in acquisition')
     tiles = {}
-    timing_tiles=[{} for _ in range(store.timing.width)] if store.timing else None
+    timing_tiles=[{} for _ in range(store.timing.width)] if store.timing and not hm else None
     for i in range(len(groups)):
         if wire.rank == 0:
             print(f'Rank 0 projecting LOR group {i+1}/{len(groups)}', flush=True)
@@ -282,14 +296,17 @@ def acquire(args, wire):
             apply_block(primary,key,mask)
         return primary
     support_hash={}
-    if psf is not None:
+    if psf is not None and not hm:
         from detector_support import SupportWriter
         support_writer=SupportWriter(args.out, st['q'].get('fileContract') == 'miphys-hd-measurements-v1')
     if mask is not None or psf is not None:
         for key,value in blocks.items():
-            if psf is not None:
+            if psf is not None and not hm:
                 support_hash[key]=support_writer.save('ideal-support-'+block_name(*key),np.packbits(value>0))
             blocks[key]=apply_detector(key,value)
+    if hm:
+        monte_carlo.publish(args, st, plan, receipt, measured, blocks, start)
+        return
     scatter=None
     if 'scatter' in receipt:
         from scatter_background import SavedScatter

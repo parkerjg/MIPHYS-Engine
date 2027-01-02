@@ -1,4 +1,4 @@
-"""Acquire HD measurements from files or a prepared stage, with optional inline OSEM."""
+"""Acquire discrete HD or Geant4 HM measurements with optional inline reconstructions."""
 from cli import main
 
 if __name__ == "__main__":

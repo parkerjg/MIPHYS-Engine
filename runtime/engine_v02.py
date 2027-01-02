@@ -10,7 +10,7 @@ from plan import atomic, digest
 from resident import require
 import web_batch
 
-VERSION = '0.10.1'
+VERSION = '0.11'
 ROOT = Path(__file__).resolve().parent
 UPSTREAM = 'e69ed53cce4dc4bf0d26dd34eac1cec6942983e4'
 
@@ -27,7 +27,10 @@ def execute(config, workspace, *, trace=False, wire=None):
             sha = digest(ROOT / 'SHA256SUMS')
             require(config['runtime'] == sha, 'Engine release changed after planning')
             status['engineManifestSha256'] = sha
-            print(f"MIPHYS Engine v{VERSION} | HD | {config['strategy']} | {sha}", flush=True)
+            pathway = "HM" if config.get("measurementMethod") == "geant4" else "HD"
+            if pathway == "HM":
+                status.update(pathway=pathway, measurementMethod="geant4")
+            print(f"MIPHYS Engine v{VERSION} | {pathway} | {config['strategy']} | {sha}", flush=True)
             atomic(workspace / 'engine-run.json', dict(status, stages=config['stages'],
                    trace=trace, ranks=w.size, python=sys.version.split()[0]))
         web_batch.run(w, config, status, workspace=workspace, trace=trace)

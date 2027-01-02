@@ -31,7 +31,7 @@ def verify():
             "miphys_otf_pairs.py", "otf_prepare.py", "otf_response.py", "otf_attenuation.py", "otf_attenuation.cpp", "ram_scanner.py", "detector_support.py", "ab6_scatter.py"}:
         raise ValueError("Unexpected runtime inventory")
     # Retain the source snapshot as historical provenance. Reviewed changes
-    # to inherited runtime files have their own v0.10.1 release digests.
+    # to inherited runtime files have their own v0.11 release digests.
     changes = json.loads((BASE / "upstream.json").read_bytes())["engine_changes"]
     for path, expected in original.items():
         expected = changes.get(path, expected)
@@ -53,7 +53,7 @@ def check_build():
 def driver_hashes():
     paths = [BASE / name for name in ("acquisition.py", "reqon.py", "cli.py", "build.py")]
     paths.append(BASE / "miphys/effects.json")
-    paths.extend(sorted((BASE / "miphys").glob("*.py")))
+    paths.extend(sorted(p for p in (BASE / "miphys").rglob("*") if p.suffix in (".py", ".js", ".cjs")))
     return {p.relative_to(BASE).as_posix(): sha(p) for p in paths}
 
 
@@ -93,7 +93,7 @@ def main():
         for name in (*LIBS, RECEIPT.name):
             (target / name).replace(RUNTIME / name)
     check_build()
-    print("Built MIPHYS Engine v0.10.1 for the current CPU and MPI installation.")
+    print("Built MIPHYS Engine v0.11 for the current CPU and MPI installation.")
 
 
 if __name__ == "__main__":

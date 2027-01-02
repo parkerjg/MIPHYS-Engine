@@ -8,7 +8,8 @@
 #SBATCH --mem=240G
 #SBATCH --time=08:00:00
 #SBATCH --output=hd-%j.log
-# From the repository root, use --check with bash or submit the ZIP with sbatch.
+# Use --check with bash or submit the experiment ZIP with sbatch.
+# For HM append --listmode FILE or --geant4-project DIR --geant4-executable FILE.
 set -eo pipefail
 umask 077
 if [[ $1 == --check ]]; then
@@ -37,14 +38,19 @@ else
     echo 'Use bash examples/br200-hd.sbatch --check FILE.zip or sbatch -A ACCOUNT examples/br200-hd.sbatch FILE.zip' >&2
     exit 2
 fi
-contact=()
-if [[ $# == 3 && $2 == --support-background-cm-inv ]]; then
-    contact=("$2" "$3")
-elif [[ $# != 1 ]]; then
-    echo 'Supply one experiment ZIP, optionally followed by --support-background-cm-inv MU.' >&2
-    exit 2
-fi
 [[ -f acquisition.py && -f $1 ]] || { echo 'Run from the Engine checkout with a readable experiment ZIP.' >&2; exit 2; }
+bundle=$1
+shift
+options=()
+while (( $# )); do
+    case "$1" in
+        --support-background-cm-inv|--listmode|--prepared|--geant4-project|--geant4-executable)
+            [[ $# -ge 2 && -n $2 && $2 != --* ]] || { echo "Missing value for $1" >&2; exit 2; }
+            options+=("$1" "$2")
+            shift 2 ;;
+        *) echo "Unknown acquisition option $1" >&2; exit 2 ;;
+    esac
+done
 module load python
 module load cray-mpich-ucx/8.1.32
 unset PYTHONPATH
@@ -65,12 +71,12 @@ else
     echo "Saving results under $work"
 fi
 f=$work/inputs
-python3 -m miphys.bundle "$1" "$f"
+python3 -m miphys.bundle "$bundle" "$f"
 shopt -s nullglob
 recipes=("$f"/recon-??.json)
 args=(--nodes "$nodes" --ranks-per-node "$per" --memory-gib "$memory" --strategy onfly
       --scanner "$f/scanner.json" --scene "$f/scene.json" --source "$f/source.json"
-      --settings "$f/acquisition.json" --output "$work/acq" "${contact[@]}")
+      --settings "$f/acquisition.json" --output "$work/acq" "${options[@]}")
 for recipe in "${recipes[@]}"; do args+=(--recon "$recipe"); done
 if ((check)); then
     python3 acquisition.py --check "${args[@]}"

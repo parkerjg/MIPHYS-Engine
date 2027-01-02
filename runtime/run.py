@@ -117,7 +117,8 @@ def solve(args,w):
     resident = False
     generated = None
     timed = bool(st.get('timed'))
-    unblurred = bool(timed and st.get('direct') and st['q']['acquisitionPhysics'].get('detectorPsf')
+    hm = bool(st.get('q',{}).get('monteCarlo'))
+    unblurred = bool(not hm and timed and st.get('direct') and st['q']['acquisitionPhysics'].get('detectorPsf')
                      and not flags.get('detectorPsf'))
     if cache is not None:
         # A TOF view has different storage and support needs. Drop it before
@@ -178,6 +179,9 @@ def solve(args,w):
         # Keep the measured #12 identity for readout and calibration above.
         # Only H and H-transpose now use the existing geometric kernels.
         st = dict(st, direct=True)
+    # Transport observations can fall outside the discretized operator even
+    # with the measured detector correction enabled. Keep H unchanged.
+    comparison = comparison or hm
     assignment=settings['assignment']
     cuts=assignment['cuts'];lo,hi=cuts[0],cuts[-1]
     segs=segments_for_range(plan,lo,hi)
@@ -229,6 +233,8 @@ def solve(args,w):
                 from tof import SavedPlanes
                 saved=SavedPlanes(readout,manifest,unblurred)
             obs=data['observed'] if args.fixture else observations(readout,manifest,saved,generated)
+            if hm and saved and saved.peak != 0:
+                raise ValueError('HM timing planes must recover the integer marginal exactly')
             if saved and saved.positive!=manifest['timing']['positiveTimingBins']:
                 raise ValueError('TOF inventory differs')
             if cache is not None:
@@ -261,6 +267,8 @@ def solve(args,w):
             for key,values in randoms.blocks():
                 if rate is not None:
                     values=values*rate.random_block(key)
+                if hm:
+                    values = values * manifest['monteCarlo']['calibration']['nativeIntegratedToStationaryRandomFactor']
                 block=values if use_randoms else values>0
                 block.flags.writeable=False
                 background[key]=block
@@ -296,7 +304,7 @@ def solve(args,w):
         # support reads or rank-wide PSF setup.
         if reuse:psf,ideal_support=op_cache.pop('psf_support')
         elif flags.get('detectorPsf'):psf=st.get('detectorFacePsf') or face_response(st)
-        else:ideal_support=original_support(readout,manifest)
+        elif not hm:ideal_support=original_support(readout,manifest)
         if retain:op_cache['psf_support']=(psf,ideal_support)
     from combined_detector import measured_mask
     options=dict(measured_mask=measured_mask(st) if manifest else None,psf=psf,ideal_support=ideal_support,background=background,use_randoms=use_randoms,rate=rate if use_rates else None,scatter=scatter)
@@ -408,14 +416,16 @@ def solve(args,w):
             total = sum(x.total for x in support)*exposure
             excluded = sum(x.omitted for x in support)*exposure
             if total > 0 and excluded >= total:
-                raise ValueError('No measured signal falls within the uncorrected #12 model')
-            audit = dict(contract='miphys-uncorrected-mc-support-v128',policy='exclude-structural-zeros',
+                raise ValueError('No measured signal falls within the selected reconstruction model')
+            audit = dict(contract='miphys-hm-model-support-v1' if hm else 'miphys-uncorrected-mc-support-v128',
+                policy='exclude-structural-zeros',
                 units='counts' if 'physicalCounts' in manifest else 'projection weight',
                 measured=total, included=total-excluded, excluded=excluded,
                 excludedFraction=excluded/total if total else 0.,positiveBinsExcluded=sum(x.bins for x in support),
                 definition='Initial positive observations with zero model support including selected backgrounds',
                 measuredSha=measured_sha,examples=[])
-            atomic(out/'uncorrected-mc-support.json',audit)
+            audit_file = out / ('model-support.json' if hm else 'uncorrected-mc-support.json')
+            atomic(audit_file,audit)
             # Initial support testing is not a reconstruction update.
             routes.unsupported_psf.clear()
             routes.zero_primary.clear()
@@ -569,7 +579,7 @@ def solve(args,w):
         support=setup-(sensitivities_done-start))
     if comparison:
         job.update(auditPolicy='exclude-structural-zeros',excludedSignalTotals=audit,
-                   reconstructionOperator='geometric',exclusionSha=digest(out/'uncorrected-mc-support.json'))
+                   reconstructionOperator='geometric' if st.get('direct') else 'directional',exclusionSha=digest(audit_file))
     if timed_acq:
         job['timing']=dict(manifest['timing'],applied=timed,model=plan['timing']['model'],
             pairCheck='acquisition',subsets=[])
@@ -614,7 +624,7 @@ def solve(args,w):
         record=manifest['rateEffects']
         job['rateEffects']=dict(applied=use_rates,countsSha256=counts_sha,
             **manifest['identity']['rateEffects'], **{k:record[k] for k in (
-            'minimumCoincidenceLive','primaryBeforeCounts','primaryAfterCounts','randomBeforeCounts','randomAfterCounts')},
+            'minimumCoincidenceLive','primaryBeforeCounts','primaryAfterCounts','randomBeforeCounts','randomAfterCounts') if k in record or not hm},
             **{k:st['electronics'][k] for k in ('groupsPerFace','maximumGroupInputCps','acceptedExpectedSingles','inputExpectedSingles')})
     if scatter is not None:
         exposure=manifest.get('physicalCounts',{}).get('exposureSeconds',1.)
@@ -627,9 +637,14 @@ def solve(args,w):
             observedCounts=row['observationsOverExposure']*manifest['physicalCounts']['exposureSeconds'])
             for i,row in enumerate(routes.zero_primary)]
         job['randoms'] = dict(applied=bool(use_randoms),countsSha256=counts_sha,**randoms.identity,
-            expectedRandomCounts=manifest['rateEffects']['randomAfterCounts'] if rate is not None else randoms.audit['randomExpectedCounts'],singlesStartCps=randoms.audit['singlesStartCps'],
+            expectedRandomCounts=(manifest['monteCarlo']['expectedRandomCounts'] if hm else
+                manifest['rateEffects']['randomAfterCounts'] if rate is not None else randoms.audit['randomExpectedCounts']),
+            singlesStartCps=randoms.audit['singlesStartCps'],
             fullWindowNs=randoms.audit['fullWindowNs'], zeroPrimaryUpdates=skipped_updates,
             maxOmittedCounts=max((row['observedCounts'] for row in skipped_updates),default=0.))
+    if hm:
+        job['monteCarlo'] = manifest['monteCarlo']
+        job['measurementMethod'] = 'geant4'
     if manifest and 'physicalCounts' in manifest:
         job['physicalCounts'] = manifest['physicalCounts']
     job['attenuationCorrection'] = bool(st['attenuation'])

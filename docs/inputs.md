@@ -26,7 +26,7 @@ The acquisition writes a complete readout in a temporary directory and verifies 
 
 `reqon.py` reads the stage's `matchedReadout`. Optional `--input` asserts the selected directory matches this binding. The command requires existing measurements and never synthesizes missing observations. Use a new prepared reconstruction directory to try another supported correction recipe against the same data. The verified acquisition and readout can be shared across reconstructions.
 
-The physical-count model stores sampled counts as integer detector-pair blocks and expected counts as FP64 blocks. The reader verifies block hashes and divides by the recorded exposure once. Keep counts, expected counts and normalized rates distinct. A future MC adapter must explicitly supply its own measurement provenance, event selection, time model, calibration and backgrounds. A sparse or listmode dataset cannot be relabeled as a discrete block dataset.
+The physical-count model stores sampled counts as integer detector-pair blocks and expected counts as FP64 blocks. The reader verifies block hashes and divides by the recorded exposure once. Keep counts, expected counts and normalized rates distinct. Use the [file-mode HM adapter](geant4.md) for separate measurement provenance, event selection, time model, calibration and backgrounds. A sparse or listmode dataset cannot be relabeled as a discrete block dataset.
 
 ## Launch and review
 

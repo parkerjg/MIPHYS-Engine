@@ -1,10 +1,10 @@
-"""File-based HD acquisition and reconstruction. Launch one isolated MPI job per call."""
+"""File-based HD and HM acquisition and reconstruction. Launch one isolated MPI job per call."""
 from pathlib import Path
 import os
 import subprocess
 import sys
 
-__version__ = '0.10.1'
+__version__ = '0.11'
 ROOT = Path(__file__).resolve().parents[1]
 
 
@@ -40,11 +40,16 @@ def _run(command, scanner, settings, output, strategy, projector, ranks, memory_
 
 
 def acquire(*, scanner, source, settings, output, scene=None, recon=(), strategy='onfly',
-            projector=None, ranks=1, memory_gib=8, check=False, trace=False, support_background_cm_inv=None):
+            projector=None, ranks=1, memory_gib=8, check=False, trace=False, support_background_cm_inv=None,
+            method=None, geant4_project=None, geant4_executable=None, listmode=None, prepared=None):
     """Acquire into a new directory. Supply an ordered sequence of inline recipes."""
     if isinstance(recon, (str, os.PathLike)):
         recon = [recon]
     extra = ['--source', os.fspath(source)]
+    for key, value in (("method", method), ("geant4-project", geant4_project),
+                       ("geant4-executable", geant4_executable), ("listmode", listmode), ("prepared", prepared)):
+        if value is not None:
+            extra.extend(["--" + key, os.fspath(value)])
     if scene is not None:
         extra.extend(['--scene', os.fspath(scene)])
     if support_background_cm_inv is not None:
@@ -56,12 +61,19 @@ def acquire(*, scanner, source, settings, output, scene=None, recon=(), strategy
 
 
 def reconstruct(*, scanner=None, input, settings, output, strategy='onfly', projector=None,
-                ranks=1, memory_gib=8, check=False, trace=False):
+                ranks=1, memory_gib=8, check=False, trace=False, source=None, scene=None,
+                acquisition_settings=None, prepared=None, support_background_cm_inv=None):
     """Apply one recipe path or an ordered sequence. Omit scanner for WEBWORLD inputs."""
     recipes = [settings] if isinstance(settings, (str, os.PathLike)) else list(settings)
     if not recipes:
         raise ValueError('Provide at least one reconstruction recipe')
     extra = ['--input', os.fspath(input)]
+    for key, value in (("source", source), ("scene", scene), ("acquisition-settings", acquisition_settings),
+                       ("prepared", prepared)):
+        if value is not None:
+            extra.extend(["--" + key, os.fspath(value)])
+    if support_background_cm_inv is not None:
+        extra.extend(["--support-background-cm-inv", str(support_background_cm_inv)])
     for recipe in recipes[1:]:
         extra.extend(['--settings', os.fspath(recipe)])
     return _run('reqon.py', scanner, recipes[0], output, strategy, projector,
@@ -90,7 +102,7 @@ def iter_counts(directory):
 
     dim = meta['identity']['dimensions']
     width = dim['tangential'] * dim['axial']
-    dtype = np.dtype('<i8' if (meta.get('physicalCounts') or {}).get('poisson') else '<f8')
+    dtype = np.dtype('<i8' if meta.get('monteCarlo') or (meta.get('physicalCounts') or {}).get('poisson') else '<f8')
 
     def validate(arr, entry):
         if (arr.shape != (width, width) or arr.dtype != dtype or not arr.flags.c_contiguous

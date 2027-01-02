@@ -261,7 +261,7 @@ def check(folder, publish=False):
         doc = load(manifest)
         if not doc.get('complete') or not doc.get('blocks') or doc['identity']['acquisitionRequestSha']!=state['acquisitionRequestSha']:
             raise ValueError('Incomplete AB6 measurement')
-        if q.get('fileContract') and q.get('matchedScatterVersion') == 1:
+        if not q.get('monteCarlo') and q.get('fileContract') and q.get('matchedScatterVersion') == 1:
             report = load(acq/'scatter-report.json')
             if report['inventorySha256'] != r.get('scatterInventorySha256'):
                 raise ValueError('Scatter inventory changed before AB6 publication')
@@ -275,7 +275,7 @@ def check(folder, publish=False):
             report.update(primarySum=primary, scatterFraction=scatter['before']/(primary+scatter['before']),
                           scatterExpectedCounts=scatter['after']*exposure)
             save(acq/'scatter-report.json', report)
-        if q.get('fileContract') and q.get('matchedRateVersion') == 1:
+        if not q.get('monteCarlo') and q.get('fileContract') and q.get('matchedRateVersion') == 1:
             rates = doc['rateEffects']
             electronics = load(acq/'rate-effects-v105/matched/receipt.json')
             save(acq/'rate-effects-report.json', dict(contract=q['rateEffectsModel']['contract'],
@@ -289,7 +289,7 @@ def check(folder, publish=False):
             save(acq/'randoms-report.json', report)
         if q.get('matchedRandomsVersion') == 1:
             report = load(acq/'randoms-report.json')
-            if report.get('primaryFromAb6'):
+            if not q.get('monteCarlo') and report.get('primaryFromAb6'):
                 if report['backgroundManifestSha256'] != r.get('randomsBackgroundSha256'):
                     raise ValueError('Randoms inventory changed before AB6 publication')
                 total = doc['physicalCounts']['expectedCounts']

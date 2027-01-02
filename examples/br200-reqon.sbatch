@@ -25,7 +25,7 @@ resolve_source() {
             [[ $path == /* && -z $extra ]] || fail "Invalid working directory for job $id."
             case $name in
                 miphys_cached_acquisition) selected=$path ;;
-                hd_inline) selected=$path/runs/$id/acq ;;
+                hd_inline|hm_inline) selected=$path/runs/$id/acq ;;
                 *) fail "Unrecognized acquisition job $id. Supply the original absolute acquisition directory." ;;
             esac
             found=$((found+1))
@@ -35,7 +35,7 @@ resolve_source() {
         local selected=$1
     fi
     [[ $selected == /* && -f "$selected/complete" && -r "$selected/ab6-measurement.json" ]] ||
-        fail 'Supply a completed HD acquisition directory containing ab6-measurement.json.'
+        fail 'Supply a completed Engine or WEBWORLD HD acquisition directory containing ab6-measurement.json.'
     printf '%s\n' "$selected"
 }
 if [[ $# == 2 && $1 == --resolve ]]; then

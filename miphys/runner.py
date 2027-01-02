@@ -1,4 +1,4 @@
-"""Plan a file-driven HD acquisition or a fresh ReQon session on the coordinator."""
+"""Plan a file-driven HD or HM acquisition or a fresh ReQon session on the coordinator."""
 import hashlib
 import json
 import os
@@ -39,6 +39,11 @@ def _native_config(src, settings):
 def _new(args, acq, device):
     from ram_scanner import supply_activity
     spec = inputs.acquisition(args.settings)
+    if getattr(args, 'method', None) == 'geant4':
+        # This switch belongs to HD generation. Keep the user's selection in
+        # provenance while binding a model with no second count draw.
+        args.hd_poisson = spec['poisson']
+        spec = dict(spec, poisson=False)
     src = inputs.source(args.source, scene_path=args.scene)
     cfg = _native_config(src, spec)
     model = device['model'] if spec['empiricalDetector'] else None
@@ -179,7 +184,7 @@ def prepare(args, scanning, plan, release):
     out = args.output.resolve()
     if out.exists() or args.output.is_symlink():
         raise FileExistsError(f'Choose a new output directory. Already exists at {out}')
-    data = replay = None
+    data = replay = hm = None
     paths = args.recon if scanning else args.settings
     if isinstance(paths, (str, os.PathLike)):
         paths = [paths]
@@ -190,6 +195,9 @@ def prepare(args, scanning, plan, release):
         acq = out
         readout = acq/'readout'
         q, scanner, manifest, src = _new(args, acq, inputs.scanner(args.scanner))
+        if getattr(args, "method", None) == "geant4":
+            from . import monte_carlo
+            hm = monte_carlo.plan(args, q)
     else:
         data = open_measurement(args.input)
         acq, readout = data.root, data.readout
@@ -217,7 +225,7 @@ def prepare(args, scanning, plan, release):
         if coupled(q):
             histories = q['scatterModel']['settings']['coupledHistories']
     options = dict(acquire=scanning, histories=histories, stages=int(scanning)+len(recipes), manifest=manifest,
-                   mode=args.strategy, physics=physics, randoms=physics['randoms'],
+                   mode=args.strategy, physics=physics, monte_carlo=bool(q.get('monteCarlo')), randoms=physics['randoms'],
                    corrections=[r['corrections'] for r in recipes])
     def execution():
         return layout.execution(scanner, args.nodes, args.ranks_per_node, args.memory_gib, **options)
@@ -239,7 +247,8 @@ def prepare(args, scanning, plan, release):
               f"{scanner['incidentPairs']} incident pairs | grid {q['nativeGrid']['grid']}", flush=True)
         print('Acquisition physics', {k: v for k, v in physics.items() if v}, flush=True)
     mem = ex['memory']
-    print(f"HD {args.strategy} | {args.nodes} x {args.ranks_per_node} ranks | "
+    pathway = "HM" if q.get("monteCarlo") else "HD"
+    print(f"{pathway} {args.strategy} | {args.nodes} x {args.ranks_per_node} ranks | "
           f"{mem['peakGiB']:.2f} GiB/node estimated, {mem['usableGiB']:.2f} usable | "
           f"{len(recipes)} reconstruction(s)", flush=True)
     if mem['planningOnly']:
@@ -279,6 +288,10 @@ def prepare(args, scanning, plan, release):
             bind(folder)
     config, _, _ = plan(folders, scanning, None if scanning else readout, release)
     config['effectSelection'] = selection
+    if hm:
+        config['hm'] = hm
+    if q.get('monteCarlo'):
+        config['measurementMethod'] = 'geant4'
     if replay:
         config['replayScene'] = replay
     drivers = driver_hashes()
@@ -288,6 +301,7 @@ def prepare(args, scanning, plan, release):
     atomic((folders[0] if scanning else out) / 'file-inputs.json', dict(
         contract=SEAL if data and data.web else DATASET,
         **{key: q[key] for key in ('sceneSha256', 'sourceSha256', 'scannerSha256', 'nativeActivitySha256') if key in q},
+        **({'monteCarlo': q['monteCarlo']} if q.get('monteCarlo') else {}),
         **({'measurement': data.provenance()} if data else {}),
         geometryManifestSha256=scanner['geometryManifestSha256'],
         responseManifestSha256=scanner['responseManifestSha256'], runtimeSha256=release,
@@ -331,9 +345,10 @@ def launch(args, scanning, plan):
             if not args.check:
                 check_build()
             config = prepare(args, scanning, plan, release)
+        hm_meta = (config or {}).get('hm', {}).pop('_coordinator', None)
         config = share(w, config)
     except BaseException as exc:
-        print(f'HD input preparation failed on rank {w.rank}: {exc}', file=sys.stderr, flush=True)
+        print(f'Engine input preparation failed on rank {w.rank}: {exc}', file=sys.stderr, flush=True)
         w.lib.die()
         raise
     if args.check:
@@ -351,4 +366,7 @@ def launch(args, scanning, plan):
             w.lib.die()
             raise
     workspace = Path(config['stages'][0]['folder']) if scanning else args.output.resolve()
+    if config.get('hm'):
+        config['hm']['_coordinator'] = hm_meta
+        del hm_meta
     execute(config, workspace, trace=args.trace, wire=w)

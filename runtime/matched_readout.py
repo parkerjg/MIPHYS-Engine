@@ -88,6 +88,9 @@ def identity(st, plan):
             raise ValueError('Saved TOF readout model differs')
     if model is not None:
         metadata.update(contract='miphys-ab6-geometric-counts-v1' if plan.get('detectorOperator')=='geometric' else COUNTS_CONTRACT, countStatisticsModel=model)
+    hm = st.get('q',{}).get('monteCarlo')
+    if hm:
+        metadata.update(contract='miphys-hm-counts-v1', monteCarlo=hm)
     return metadata
 
 
@@ -116,7 +119,10 @@ def read_manifest(folder, st, plan):
         raise ValueError(f'{folder} is not the matched acquisition for this reconstruction')
     if manifest.get('complete') is not True or not manifest['blocks']:
         raise ValueError(f'Incomplete matched readout: {folder}')
-    if model is not None:
+    if 'monteCarlo' in expected:
+        from miphys.monte_carlo import validate_readout
+        validate_readout(manifest)
+    elif model is not None:
         stats = manifest['physicalCounts']
         settings = model['settings']
         if (stats['poisson'] is not settings['poisson'] or stats['seed'] != settings['seed']
@@ -132,7 +138,7 @@ def read_manifest(folder, st, plan):
         if (not np.isfinite(pre) or not 0<=post<=pre*(1+1e-12) or
                 not np.isclose(pre,st['scatterReceipt'][1]['singleSum']+st['scatterReceipt'][1]['doubleSum'],rtol=2e-12,atol=0)):
             raise ValueError('Invalid matched scatter expectation')
-    if 'rateEffects' in expected:
+    if 'rateEffects' in expected and 'monteCarlo' not in expected:
         record=manifest.get('rateEffects',{})
         for component in ('primary','random'):
             before=record.get(component+'BeforeCounts',float('nan'))
@@ -152,7 +158,7 @@ def observations(folder, manifest, timing=None, generated=None):
     observed = {}
     positive = 0
     model = manifest['identity'].get('countStatisticsModel')
-    sampled = model is not None and model['settings']['poisson']
+    sampled = 'monteCarlo' in manifest or (model is not None and model['settings']['poisson'])
     dtype = np.dtype('<i8' if sampled else '<f8')
     signal = 0
     if generated is not None and 'arrayIndexSha256' in manifest:
@@ -199,7 +205,7 @@ def observations(folder, manifest, timing=None, generated=None):
             if np.any(y < 0) or not np.isfinite(y).all():
                 raise ValueError(f'Invalid detector counts: {path}')
             rates = y.view('<f8')
-            np.divide(y, model['exposureSeconds'], out=rates)
+            np.divide(y, manifest['physicalCounts']['exposureSeconds'], out=rates)
             if not np.isfinite(rates).all():
                 raise ValueError(f'Count normalization produced nonfinite rates: {path}')
             y = rates

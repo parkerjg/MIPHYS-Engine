@@ -1,4 +1,4 @@
-"""Reconstruct existing HD measurements from files or a prepared stage."""
+"""Reconstruct existing HD or HM measurements, including MIPHYS listmode."""
 from cli import main
 
 if __name__ == "__main__":

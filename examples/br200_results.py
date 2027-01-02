@@ -31,7 +31,7 @@ def verify(mode, commit, run, *paths):
     status = read(workspace/'batch-status.json')
     stages = len(recipes) + int(inline)
     if (status['stage'] != 'complete' or status['count'] != stages or status['done'] != stages
-            or status['engineCommit'] != commit or status['engineVersion'] != '0.10.1'
+            or status['engineCommit'] != commit or status['engineVersion'] != '0.11'
             or status['readoutSha256'] != seal['readoutSha256'] or not (source/'complete').is_file()):
         raise SystemExit('Check Engine build identity, stage count and sealed readout')
     print(json.dumps(status, indent=2))

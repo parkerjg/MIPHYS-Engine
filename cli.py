@@ -1,4 +1,4 @@
-"""Command-line adapter for the HD acquisition and ReQon stage contracts."""
+"""Command-line adapter for the HD and HM acquisition and ReQon stage contracts."""
 import argparse
 from contextlib import ExitStack
 import fcntl
@@ -48,7 +48,7 @@ def plan(folders, scanning, input_path, runtime_sha):
         stages.append(dict(folder=str(folder), **{k: sha(p) for k, p in files.items()}))
     q = read(acq / "request.json")
     if q.get("kind") != "acquisition" or q.get("mcAbsolute") or q.get("mcExperiment"):
-        raise ValueError("v0.10.1 accepts only discrete HD acquisitions")
+        raise ValueError("Use a sealed Engine acquisition or import the original MIPHYS listmode ZIP")
     if q.get('mergedProjectorV286',{}).get('onFlyPairs') and initial['mode'] != 'onfly':
         raise ValueError("A pair-only acquisition requires On-the-fly")
     if scanning:
@@ -77,22 +77,30 @@ def plan(folders, scanning, input_path, runtime_sha):
 
 
 def main(scanning):
-    p = argparse.ArgumentParser(description="MIPHYS v0.10.1 HD " +
+    p = argparse.ArgumentParser(description="MIPHYS v0.11 HD and HM " +
                                 ("acquisition, with optional inline OSEM" if scanning else "OSEM reconstruction"))
     p.allow_abbrev = False
     p.add_argument("stage", nargs="?", type=Path, help="Legacy prepared AB6 stage directory")
     p.add_argument("--then", action="append", type=Path, default=[], metavar="STAGE",
                    help="Prepared stages only. Append a reconstruction stage (repeatable)")
     p.add_argument("--scanner", type=Path, help="Scanner JSON for file-mode inputs. Omit for a sealed WEBWORLD acquisition.")
+    p.add_argument("--prepared", type=Path, help="Existing matching sorted coincidence directory for a listmode ZIP")
     if scanning:
-        p.add_argument("--source", type=Path, help="Source JSON and activity grid")
-        p.add_argument("--scene", type=Path, help="Physical grid, placement and optional attenuation map JSON")
-        p.add_argument("--support-background-cm-inv", type=float, metavar="MU",
+        p.add_argument("--method", choices=("discrete", "geant4"), help="Defaults to discrete unless Geant4 inputs are supplied")
+        p.add_argument("--geant4-project", type=Path, help="MIPHYS Geant4 export directory")
+        p.add_argument("--geant4-executable", type=Path, help="Trusted miphys_g4 executable built for this export")
+        p.add_argument("--listmode", type=Path, help="Import MIPHYS listmode instead of launching Geant4")
+    else:
+        p.add_argument("--acquisition-settings", type=Path, help="Acquisition definition for direct listmode import")
+    p.add_argument("--source", type=Path, help="Source JSON and activity grid")
+    p.add_argument("--scene", type=Path, help="Physical grid, placement and optional attenuation map JSON")
+    p.add_argument("--support-background-cm-inv", type=float, metavar="MU",
                        help="Allow surface contact with a support. Declare the exact exterior coefficient in cm^-1")
+    if scanning:
         p.add_argument("--recon", action="append", type=Path, default=[], metavar="RECIPE",
                        help="Run this reconstruction in the acquisition allocation (repeatable, in order)")
     else:
-        p.add_argument("--input", type=Path, help="Completed HD acquisition folder or its sealed detector readout")
+        p.add_argument("--input", type=Path, help="Engine acquisition, sealed WEBWORLD readout or MIPHYS listmode ZIP")
     p.add_argument("--settings", type=Path, action="store" if scanning else "append",
                    help="Acquisition settings" if scanning else "OSEM recipe (repeat in execution order)")
     p.add_argument("--output", type=Path, help="New output directory")
@@ -107,6 +115,27 @@ def main(scanning):
     p.add_argument("--mpi", action="store_true", help="Already running under mpiexec or srun")
     args = p.parse_args()
     if args.stage is None:
+        if not scanning:
+            if args.input and args.input.is_file():
+                if not args.settings or not args.acquisition_settings:
+                    p.error("Listmode ReQon requires --acquisition-settings and at least one --settings recipe")
+                # Reuse the ordinary ingestion and inline path. Never launch transport in ReQon.
+                args.listmode, args.recon, args.settings = args.input, args.settings, args.acquisition_settings
+                args.method, args.geant4_project, args.geant4_executable = "geant4", None, None
+                scanning = True
+            elif any(v is not None for v in (args.source, args.scene, args.acquisition_settings,
+                                              args.support_background_cm_inv, args.prepared)):
+                p.error("Sealed measurements already contain the acquisition definition")
+        if scanning:
+            launch_g4 = args.geant4_project is not None or args.geant4_executable is not None
+            transport = args.listmode is not None or launch_g4
+            if args.method is None:
+                args.method = "geant4" if transport else "discrete"
+            if (args.method == "geant4") != transport or (launch_g4 and
+                    (args.listmode or not args.geant4_project or not args.geant4_executable)):
+                p.error("For Geant4 use either --listmode or both --geant4-project and --geant4-executable")
+            if args.prepared and not args.listmode:
+                p.error("--prepared requires a listmode ZIP")
         if args.then:
             p.error("--then is only for prepared stages. Use --recon with acquisition files.")
         for name in ("settings", "output", *(("scanner", "source") if scanning else ("input",))):
@@ -127,7 +156,8 @@ def main(scanning):
         except (OSError, ValueError, KeyError, TypeError, RuntimeError, MemoryError) as exc:
             p.error(str(exc))
     if any(getattr(args, field, None) is not None for field in
-           ("scanner", "source", "scene", "support_background_cm_inv", "settings", "output", "strategy", "projector",
+           ("method", "listmode", "geant4_project", "geant4_executable", "prepared", "acquisition_settings",
+            "scanner", "source", "scene", "support_background_cm_inv", "settings", "output", "strategy", "projector",
             "nodes", "ranks_per_node", "memory_gib")) or getattr(args, "recon", None):
         p.error("Use file arguments or an existing stage, separately")
     folders = [x.resolve() for x in [args.stage] + args.then]
@@ -137,6 +167,8 @@ def main(scanning):
     try:
         release = verify() if rank in (None, "0") else sha(RUNTIME / "SHA256SUMS")
         config, spec, readout = plan(folders, scanning, getattr(args, "input", None), release)
+        if scanning and read(Path(read(folders[0] / "request.json")["acquisition"]) / "request.json").get("monteCarlo"):
+            raise ValueError("Use file mode to create an HM measurement")
         n = spec["nodes"] * spec["ranksPerNode"]
         if args.check:
             print(f"Plan OK | {n} ranks | {config['strategy']} | readout {readout}")
