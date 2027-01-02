@@ -351,7 +351,13 @@ def setup(w,config,workspace):
                     if digest(Path(item['folder'])/name)!=item[key]:
                         raise ValueError('Staged MPI input changed: '+name)
             acq = Path(r['acquisition']).resolve()
-            q = json.loads((acq/'request.json').read_bytes())
+            raw = (acq/'request.json').read_bytes()
+            if scanning and 'acquisitionRequestSha256' in config and (
+                    config.get('dataset') != str(acq) or
+                    hashlib.sha256(raw).hexdigest() != config['acquisitionRequestSha256']):
+                raise ValueError('Staged acquisition inputs changed')
+            q = json.loads(raw)
+            del raw
             ex = json.loads((first/'execution.json').read_bytes())
             if (ex['nodes']*ex['ranksPerNode']!=w.size or (scanning and first!=acq/'ab6')
                     or q['mergedProjectorV286']!=r['mergedProjectorV286']):

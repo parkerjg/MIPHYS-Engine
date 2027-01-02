@@ -1,30 +1,22 @@
-# MIPHYS Engine v0.10
+# MIPHYS Engine v0.10.1
 
-Simulate discrete PET measurements and reconstruct them with three-dimensional ordered-subsets expectation maximization (OSEM). Supply your own scanner, optional scene, source, acquisition settings and reconstruction recipes as separate files. The Engine builds execution plans locally. A Linux checkout with Python, a C++ compiler and MPI can run the examples without a website account or a saved system matrix.
+The HD pathway simulates discrete PET measurements and reconstructs them with three-dimensional OSEM or MLEM. Run an acquisition and any inline reconstructions in one MPI job, or use ReQon later on the same measured counts. You can run the standalone Engine without a website account or a saved system matrix.
 
-[Twelve effects and correction choices](docs/effects.md) · [Input formats](docs/file-formats.md) · [Saved geometry](docs/stored.md) · [MPI planning](docs/layout.md) · [Validation](docs/validation.md) · [Provenance](docs/provenance.md)
+| Start with | Use |
+| --- | --- |
+| Scanner, source and settings files | [Acquire and run two reconstructions](#acquire-and-run-two-reconstructions) |
+| Completed standalone acquisition | [Reconstruct existing measurements](#reconstruct-existing-measurements) with the original scanner |
+| Completed WEBWORLD HD acquisition | [Run ReQon in place](#reconstruct-an-existing-webworld-acquisition) with the frozen scanner, including matched scatter and rate effects |
+| Experiment ZIP from WEBWORLD | [Start a new acquisition](#run-an-exported-experiment) with the exported recipes |
+| Python application | [Call the Engine and read detector counts](#use-python) |
 
-## Select the physics once
-
-Set acquisition effects in the settings file and corrections in each reconstruction recipe. Keep scanner calibration, material labels, attenuation and source activity in separate inputs. Use the same recipe for an inline comparison or an independent reconstruction. The [effect catalog](miphys/effects.json) defines the shared names. Projection strategy and MPI placement are execution options.
-
-Each [reconstruction recipe](docs/file-formats.md#reconstruction) sets its own positive integer iteration count and 1, 2, 4 or 8 subsets. Keep `"algorithm": "osem"` for every schedule. One subset gives MLEM. Existing 3 × 8 recipes work unchanged. To compare several recipes on one acquisition, repeat `--recon` with `acquisition.py` or `--settings` with `reqon.py`.
-
-All twelve HD effects are available across two compatible detector configurations. The geometric model can include #5 and #6. The directional #12 model includes efficiency losses and positioning, so it excludes those two switches. See the [parameter guide](docs/effects.md) for the acquisition and reconstruction fields.
-
-## Share setup across recipes
-
-Pass the recipes together to either entry point. Engine v0.10 keeps their order. A standalone acquisition with inline recipes passes counts and available backgrounds directly to reconstruction in RAM while saving the packed readout for independent use. A new ReQon job verifies the saved measurement before reuse.
-
-For on-the-fly projection, consecutive recipes with the same linear operator can reuse native sensitivities and detector routing. Changing the subset count regroups the eight native bins. Changing attenuation or the detector model rebuilds sensitivity. An intervening #12-off comparison can still leave the original directional weights available for #12-on reconstruction.
-
-Inspect `acquisitionEffects` in `batch-status.json` for the sealed acquisition. Each reconstruction's `summary.json` reports `setupReuse` and `setupSecondsByPhase`. See the [memory and I/O notes](docs/hd-io.md) for reuse limits. No new command-line switches are needed.
+[File formats](docs/file-formats.md) · [Twelve effects](#select-the-physics-once) · [Setup reuse](#share-setup-across-recipes) · [Saved geometry](docs/stored.md) · [MPI planning](docs/layout.md) · [Validation](docs/validation.md) · [Provenance](docs/provenance.md)
 
 ## Build on Linux
 
 Use Python 3.12, Bash, a C++17 compiler with OpenMP and matching MPI development headers, compiler wrapper and launcher. Build for the target CPU. The supplied build uses `-march=native`. Use a Linux environment such as WSL2 for computation on Windows.
 
-From the repository root, run
+From a [v0.10.1 checkout](docs/github.md#reproduce-a-published-version), run the following commands at the repository root. On Big Red 200 the supplied Slurm scripts build inside the allocation, so you can skip this local build.
 
 ```bash
 python3 -m venv .venv
@@ -36,68 +28,9 @@ python build.py
 
 The defaults are `mpicc` and `g++`. The build places three shared libraries and their receipt in `runtime/`. Build once before launching jobs. Rebuild after changing runtime versions, MPI installations or target CPUs.
 
-## Reconstruct an existing WEBWORLD acquisition
-
-Run `reqon.py` against the completed HD acquisition on the filesystem where it was made. Use the folder containing `ab6-measurement.json` as `--input`. ReQon reads the measured detector blocks directly, uses the acquisition's frozen scanner and creates a fresh reconstruction plan. It needs no scanner export, source, website session or previous reconstruction. Leave the original files in place and choose a new output directory outside them.
-
-For a small dataset on a local MPI host, replace the acquisition path and adjust resources to suit the data.
-
-```bash
-acq=/absolute/path/to/acquisition
-python3 reqon.py --input "$acq" --settings examples/files/recon-on.json \
-  --strategy onfly --ranks-per-node 2 --memory-gib 8 --output runs/replay --check
-```
-
-Remove `--check` to execute. In Python, call `miphys.reconstruct(input=acq, settings="examples/files/recon-on.json", output="runs/replay", ranks=2)`. Continue passing the original `--scanner` for standalone Engine acquisitions.
-
-For **Big Red 200**, use the [ReQon Slurm script](examples/br200-reqon.sbatch) from a clean checkout. It builds in the job. Replace JOB_ID with your completed WEBWORLD acquisition or standalone `hd_inline` job number and ACCOUNT with your allocation. For a standalone job the script reads the scanner from `runs/JOB_ID/inputs/scanner.json` in the acquisition checkout. Supply `--scanner FILE` if you kept it elsewhere.
-
-```bash
-acq=$(bash examples/br200-reqon.sbatch --resolve JOB_ID) &&
-bash examples/br200-reqon.sbatch --check "$acq" examples/files/recon-off.json examples/files/recon-on.json
-```
-
-Review the printed path, measurement digest, physics and memory estimate. With the same shell and inputs, submit both reconstructions in one independent job. For a single reconstruction, supply just one recipe in both commands.
-
-```bash
-sbatch -A ACCOUNT examples/br200-reqon.sbatch "$acq" examples/files/recon-off.json examples/files/recon-on.json
-```
-
-Both `recon-on.json` and `recon-off.json` request matched randoms (#8) and three iterations of eight subsets with attenuation correction off. They differ in directional response (#12). Use `recon-basic.json` to disable all three corrections. See [compatibility, I/O and verification](docs/webworld.md) for other settings and for locating the acquisition without Slurm accounting.
-
-## Run an exported experiment
-
-The file interface accepts a resolved scene, a calibrated scanner, a scan-start activity volume, acquisition settings and ordered reconstruction recipes. An HD experiment ZIP transports these independent inputs. It contains no executable code or projector. You can also supply the files directly.
-
-In WEBWORLD, open the experiment in Experiments and select **Experiment library → Export for MIPHYS Engine 0.8.1**. Review the download before sharing it. The archive contains your response probabilities, activity and optional quantitative references. With additional effects it may include material labels, a detector spectrum or a measured scanner profile. Retain the original ZIP for reproduction. Use a new destination directory when unpacking.
-
-```bash
-python3 -m miphys.bundle miphys-experiment-0.8.1.zip inputs
-f=inputs
-python3 acquisition.py --check --strategy onfly \
-  --scanner "$f/scanner.json" --scene "$f/scene.json" --source "$f/source.json" \
-  --settings "$f/acquisition.json" --recon "$f/recon-01.json" --recon "$f/recon-02.json" \
-  --nodes 16 --ranks-per-node 48 --memory-gib 240 --output runs/measurements
-```
-
-The example checks a two-recipe experiment. Match the number and order of `--recon` arguments to `experiment.json`. Omit `--check` and supply `--mpi` under the appropriate MPI launcher to acquire on multiple nodes. For a local run, use one node and a rank count and memory limit suitable for the computer and input.
-
-### Big Red 200
-
-Run from a clean v0.10 checkout with the ZIP in the parent directory. The [Slurm example](examples/br200-hd.sbatch) loads the site modules and builds on the compute node. It reads the ZIP directly, so skip manual unpacking for this workflow. Replace ACCOUNT with the allocation.
-
-```bash
-bash examples/br200-hd.sbatch --check ../miphys-experiment-0.8.1.zip
-sbatch -A ACCOUNT examples/br200-hd.sbatch ../miphys-experiment-0.8.1.zip
-```
-
-Engine v0.10 reads v0.8.1 exports directly. For a table touching a voxel volume with a known exterior material, read [support contact](docs/file-formats.md#support-contact). Supply the same optional `--support-background-cm-inv MU` after the ZIP in both commands. Without it, the strict separation check remains in effect.
-
-Confirm the export version, acquisition effects, grid, isotope, activity, expected or sampled counts, recipe order and memory estimate before submitting. For #3, check that the original attenuation dimensions and `affineMm` are present. They may differ from the emission grid. A failed export leaves any previous ZIP unchanged. See [attenuation geometry](docs/file-formats.md#attenuation-geometry) for details. The example requests 16 nodes with 48 ranks and 240 GiB per node for up to 8 hours. It launches a single MPI step for detector setup, acquisition and every exported reconstruction. The actual routing and memory check runs in MPI. Keep the ZIP and checkout unchanged through completion. Use separate checkouts for concurrent builds.
-
-To check a different allocation before submitting, see [Slurm layout options](docs/layout.md#checking-another-slurm-layout). Read `hd-JOBID.log`. The job keeps the verified inputs in `runs/JOBID/inputs/`, the shared measurements in `runs/JOBID/acq/readout/` and images under `runs/JOBID/acq/recon-NN/`. For two recipes, expect `PASS 3 stages`. Each reconstruction summary should report `iterations × subsets` completed updates, or 24 for a 3 × 8 recipe. Check `acq/ab6/batch-status.json` for the build commit and readout digest. These checks verify execution and reuse. Compare the images separately when qualifying a new scanner.
-
 ## Acquire and run two reconstructions
+
+Supply independent filenames. The scanner defines ring geometry and calibration. The source defines the isotope and scan-start activity in Bq/mm³. Grid dimensions use XYZ order and NumPy arrays use ZYX. An optional `--scene scene.json` supplies the resolved grid, material labels and attenuation geometry as needed. Paths inside JSON are relative to the document. See the [file guide](docs/file-formats.md) for units, placement and a NumPy example.
 
 The [example files](examples/files) describe a synthetic 96-crystal ring, F-18 activity, a 60-second acquisition with expected coincidences, randoms (#8) and directional detector response (#12). The first reconstruction omits the directional correction. The second enables it. Both include the randoms correction.
 
@@ -112,11 +45,11 @@ python acquisition.py \
 
 This launches one MPI job. It prepares the detector pairs and calibration, simulates one measurement dataset and runs the recipes in order. Omit both `--recon` arguments for acquisition alone. Add `--check` to preview inputs and per-node memory without creating output. The engine checks actual pair counts and routing inside MPI. A dry run checks metadata and estimates. It cannot prove every payload is intact or predict peak usage exactly.
 
-The example yields 2,000 accepted incident pairs and approximately 41,548.83 expected coincidences. Fractional expectations are intentional. Set `poisson` to `true` in a new acquisition settings file for sampled integer counts.
+The example yields 2,000 accepted incident pairs and approximately 41,548.83 expected coincidences. Fractional expectations are intentional. The two images are `runs/measurements/recon-01/reconstruction.nii` and `runs/measurements/recon-02/reconstruction.nii`.
 
 ## Reconstruct existing measurements
 
-Pass the completed measurement directory, the same scanner and one or more reconstruction recipes in the desired order. Use a fresh output path each time.
+Pass the completed standalone acquisition directory, the same scanner and one or more reconstruction recipes in the desired order. Use a fresh output path each time.
 
 ```bash
 python reqon.py \
@@ -156,13 +89,135 @@ print(result / "recon-02" / "reconstruction.nii")
 
 The optional `projector` keyword supplies a saved V2 weights directory. Omit `recon` for acquisition alone. To inspect individual files, use `from miphys import inputs` and call `inputs.scanner(path)`, `inputs.scene(path)`, `inputs.source(path, scene_path=scene)`, `inputs.acquisition(path)` or `inputs.reconstruction(path)`. The [file guide](docs/file-formats.md) includes a NumPy volume generator and details of dimensions, units, coordinates, calibration and count settings.
 
+## Reconstruct an existing WEBWORLD acquisition
+
+Run `reqon.py` against the completed HD acquisition on the filesystem where it was made. Use the folder containing `ab6-measurement.json` as `--input`. ReQon reads the measured detector blocks directly, uses the acquisition's frozen scanner and creates a fresh reconstruction plan. Omit `--scanner`. No source, website session or previous reconstruction is required. Leave the original files in place and choose a new output directory outside them.
+
+For a small dataset on a local MPI host, replace the acquisition path and adjust resources to suit the data.
+
+```bash
+acq=/absolute/path/to/acquisition
+python3 reqon.py --input "$acq" --settings examples/files/recon-on.json \
+  --strategy onfly --ranks-per-node 2 --memory-gib 8 --output runs/replay --check
+```
+
+Remove `--check` to execute. In Python, call `miphys.reconstruct(input=acq, settings="examples/files/recon-on.json", output="runs/replay", ranks=2)`. Continue passing the original `--scanner` for standalone Engine acquisitions.
+
+For **Big Red 200**, use the [ReQon Slurm script](examples/br200-reqon.sbatch) from a clean checkout. It builds in the job. Replace JOB_ID with your completed WEBWORLD acquisition or standalone `hd_inline` job number and ACCOUNT with your allocation. For a standalone job the script reads the scanner from `runs/JOB_ID/inputs/scanner.json` in the acquisition checkout. Supply `--scanner FILE` if you kept it elsewhere.
+
+```bash
+acq=$(bash examples/br200-reqon.sbatch --resolve JOB_ID) &&
+bash examples/br200-reqon.sbatch --check "$acq" examples/files/recon-off.json examples/files/recon-on.json
+```
+
+Review the printed path, measurement digest, physics and memory estimate. With the same shell and inputs, submit both reconstructions in one independent job. For a single reconstruction, supply just one recipe in both commands.
+
+```bash
+sbatch -A ACCOUNT examples/br200-reqon.sbatch "$acq" examples/files/recon-off.json examples/files/recon-on.json
+```
+
+Both `recon-on.json` and `recon-off.json` request matched randoms (#8) and three iterations of eight subsets with attenuation correction off. They differ in directional response (#12). Use `recon-basic.json` to disable all three corrections. See [compatibility, I/O and verification](docs/webworld.md) for locating the acquisition without Slurm accounting.
+
+### Reuse matched scatter and electronics data
+
+For a completed WEBWORLD acquisition with #3, #4, #8, #9 and #12, this recipe applies those five corrections. Supply the JSON as a recipe file in place of `examples/files/recon-on.json` above. For other acquisitions, select only the corrections supported by their recorded physics.
+
+```json
+{
+  "schema": "miphys-reconstruction-v1",
+  "algorithm": "osem",
+  "iterations": 3,
+  "subsets": 8,
+  "corrections": {
+    "attenuation": true,
+    "scatter": true,
+    "randoms": true,
+    "rateEffects": true,
+    "empiricalDetector": true
+  }
+}
+```
+
+ReQon uses the acquisition's matched scatter estimate and electronics survival data. Retain the reports, inventories and background files alongside the original measurements, even when comparing recipes with corrections switched off. The measurement seal binds the request and detector readout to their original paths. An experiment ZIP describes a simulation and cannot replace a missing measurement.
+
+## Run an exported experiment
+
+An HD experiment ZIP transports the scanner, resolved scene, scan-start activity volume, acquisition settings and ordered reconstruction recipes. It contains no executable code or projector. The bundle reader accepts compatible on-the-fly exports from v0.6, v0.7, v0.8, v0.8.1, v0.8.2, v0.9, v0.10 and v0.10.1.
+
+In WEBWORLD, open the experiment in Experiments and select **Experiment library → Export for MIPHYS Engine**. Review the download before sharing it. The archive contains your response probabilities, activity and optional quantitative references. With additional effects it may include material labels, a detector spectrum or a measured scanner profile. Retain the original ZIP for reproduction. Use a new destination directory when unpacking. The commands below use the example filename `miphys-experiment.zip`.
+
+```bash
+python3 -m miphys.bundle miphys-experiment.zip inputs
+f=inputs
+python3 acquisition.py --check --strategy onfly \
+  --scanner "$f/scanner.json" --scene "$f/scene.json" --source "$f/source.json" \
+  --settings "$f/acquisition.json" --recon "$f/recon-01.json" --recon "$f/recon-02.json" \
+  --nodes 16 --ranks-per-node 48 --memory-gib 240 --output runs/exported
+```
+
+The example checks a two-recipe experiment. Match the number and order of `--recon` arguments to `experiment.json`. Omit `--check` and supply `--mpi` under the appropriate MPI launcher to acquire on multiple nodes. For a local run, use one node and a rank count and memory limit suitable for the computer and input.
+
+### Big Red 200
+
+Run from a clean v0.10.1 checkout with the ZIP in the parent directory. The [Slurm example](examples/br200-hd.sbatch) loads the site modules and builds on the compute node. It reads the ZIP directly, so skip manual unpacking for this workflow. Replace ACCOUNT with the allocation.
+
+```bash
+bash examples/br200-hd.sbatch --check ../miphys-experiment.zip
+```
+
+Before submitting, check the export version, acquisition effects, grid, isotope, activity, expected or sampled counts, recipe order and memory estimate. For #3, check the original attenuation dimensions and `affineMm`. They may differ from the emission grid. A failed export leaves any previous ZIP unchanged. See [attenuation geometry](docs/file-formats.md#attenuation-geometry).
+
+For a table touching a voxel volume with a known exterior material, read [support contact](docs/file-formats.md#support-contact). Append the same optional `--support-background-cm-inv MU` after the ZIP in both commands. Without it, the strict separation check remains in effect.
+
+Submit the reviewed ZIP from the same checkout.
+
+```bash
+sbatch -A ACCOUNT examples/br200-hd.sbatch ../miphys-experiment.zip
+```
+
+The example requests 16 nodes with 48 ranks and 240 GiB per node for up to 8 hours. It launches a single MPI step for detector setup, acquisition and every exported reconstruction. MPI checks actual routing and memory requirements during setup. Keep the ZIP and checkout unchanged through completion. Use separate checkouts for concurrent builds.
+
+To check a different allocation before submitting, see [Slurm layout options](docs/layout.md#checking-another-slurm-layout). Read `hd-JOBID.log`. The job keeps the verified inputs in `runs/JOBID/inputs/`, the shared measurements in `runs/JOBID/acq/readout/` and images under `runs/JOBID/acq/recon-NN/`. For two recipes, expect `PASS 3 stages`. Each reconstruction summary should report `iterations × subsets` completed updates, or 24 for a 3 × 8 recipe. Check `acq/ab6/batch-status.json` for the build commit and readout digest. These checks verify execution and reuse. Compare the images separately when qualifying a new scanner.
+
+## Select the physics once
+
+Set simulation parameters in acquisition `--settings`. Select corrections independently in each inline `--recon` or ReQon `--settings` file. Each [recipe](docs/file-formats.md#reconstruction) uses `"algorithm": "osem"`, a positive iteration count and 1, 2, 4 or 8 subsets. One subset gives MLEM. The `corrections` object requires booleans for `attenuation`, `randoms` and `empiricalDetector`. Other corrections default to off. The planner rejects corrections absent from the acquisition.
+
+The [shared catalog](miphys/effects.json) identifies twelve HD effects across two detector configurations. The geometric detector allows #5 and #6. Directional #12 already models losses and crystal migration and excludes #5 and #6. The [parameter guide](docs/effects.md) links to the required input formats and model assumptions.
+
+| ID | Model | Acquisition settings | Reconstruction correction |
+| --- | --- | --- | --- |
+| 1 | Positron range | `positronRange` | `positronRange` |
+| 2 | Non-collinearity | `nonCollinearity` | `nonCollinearity` |
+| 3 | Attenuation at 511 keV | `attenuation` | `attenuation` |
+| 4 | Single and double object scatter | `scatter` | `scatter` |
+| 5 | Energy-dependent efficiency | `energyEfficiency` | `energyEfficiency` |
+| 6 | Intrinsic detector position response | `detectorPsf` | `detectorPsf` |
+| 7 | Physical counts, decay and optional Poisson noise | `durationSeconds`, `poisson`, `seed` | Automatic exposure scaling |
+| 8 | Random coincidences | `randoms` | `randoms` |
+| 9 | Dead time and pileup | `rateEffects` | `rateEffects` |
+| 10 | Signed time of flight | `tof` | `tof` |
+| 11 | Crystal variation | `crystalVariation` | `crystalNormalization` with independent measured calibration |
+| 12 | Calibrated directional response | `empiricalDetector` | `empiricalDetector` |
+
+For new acquisitions, #4 requires #3 and material labels. With #12 it also requires explicit acceptance of an energy approximation. #9 needs a singles model even when #8 is disabled. See [backgrounds and electronics](docs/backgrounds.md). Set `poisson` to `false` for expected counts and `true` for seeded draws. A recipe with #10 off reconstructs the timing sum.
+
+## Share setup across recipes
+
+Pass all recipes together in the desired order. In both standalone and WEBWORLD runs using this Engine, the MPI job writes one readout and passes the generated counts to the first inline reconstruction in RAM. An independent ReQon job loads and verifies the saved measurement once for compatible recipes. Changing the timing representation can require another read. Each recipe starts with a fresh image.
+
+Consecutive on-the-fly recipes can share detector routing and native sensitivities, including routes for matching TOF planes. Changes to iterations, subsets, #1, #4 or #8 alone allow that reuse. A change to subsets or #1 still requires new subset sensitivities. A change to #3 or #12 requires new native sensitivities. When #12 is on in acquisition, off in the first reconstruction and on in the second, the job can still retain the directional weights for the second reconstruction.
+
+In each `summary.json`, inspect `setupReuse.acquisitionHandoff` for the first inline reuse and `measurementAccess` for later reuse. `loaded` includes first use of acquisition buffers. `resident` means an existing observation set was reused. Compare `setupSecondsByPhase` with `iterationComputeSeconds` to distinguish preparation cost from iteration cost. See [memory and I/O](docs/hd-io.md) for limits and exceptions.
+
 ## Outputs
 
-| Location relative to the acquisition | Contents |
+| Location relative to the standalone acquisition | Contents |
 | --- | --- |
-| `ab6/batch-status.json` | All-stage status and completed stage count. A complete acquisition can coexist with an unfinished reconstruction. |
+| `ab6/batch-status.json` | Stage, completed stage count, acquisition effect IDs and readout digest. A complete acquisition can coexist with an unfinished reconstruction. |
 | `ab6/engine-run.json`, `ab6/file-inputs.json` | Runtime digest, driver hashes, input identities, chosen strategy, memory estimate and ordered recipes |
 | `ab6-measurement.json`, `readout/blocks.json` | Measurement seal, detector-pair inventory, physical count totals and exposure metadata |
+| `readout/onfly-ranks.json` | One acquisition report for all ranks when using on-the-fly projection |
 | `readout/arrays-v150.json`, `readout/values-*.npybin` | Indexed, lossless NumPy records in one stream. `iter_counts` yields zero-based face pairs and raw expected FP64 or sampled int64 count arrays. |
 | `recon-01/`, `recon-02/` | One directory per requested reconstruction. Each contains `reconstruction.nii`, `summary.json`, iteration images and timings. |
 
@@ -193,7 +248,7 @@ For Slurm, replace the launcher prefix with the site's MPI-compatible `srun` inv
 
 ## Scope and tests
 
-HD uses physical-crystal rings and the full native XYZ grid. For a #12-off comparison against directional measurements the solver reports and excludes structural zeros. Read the support audit with the images. Stored timing needs a V2 geometry with verified v311 data. Full-angular v313 support covers replay with existing weights.
+HD uses physical-crystal rings and the full native XYZ grid. For a #12-off comparison against directional measurements the solver reports and excludes structural zeros. Read the support audit with the images. New file acquisitions use Gaussian non-collinearity for #2. Full-angular v313 replay requires original V2 weights and `streaming` or `ultrafast`. Stored timing needs verified v311 data.
 
 Existing [prepared AB6 stage commands](docs/inputs.md) remain available. WEBWORLD input is limited to the completed HD acquisitions described above. Monte Carlo and listmode inputs are outside this release. Browser and scheduler interfaces are maintained separately.
 
@@ -205,4 +260,4 @@ python tests/qualify_webworld.py
 python tests/qualify_backgrounds.py
 ```
 
-The MPI qualification scripts need two MPI slots. Use `--trace` on small runs for subset-level diagnostics. Traces can consume substantial storage. See [qualification details](docs/validation.md) and the [release process](docs/github.md). This is a research development version. No project software license has been selected.
+The MPI qualification scripts need two MPI slots. Use `--trace` on small runs for subset-level diagnostics. Traces can consume substantial storage. The software checks establish consistency for the cases exercised. Physical accuracy requires independent reference data. See [qualification details](docs/validation.md) and the [release process](docs/github.md). This is a research development version. No project software license has been selected.

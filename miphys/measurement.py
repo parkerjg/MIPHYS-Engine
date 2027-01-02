@@ -39,9 +39,12 @@ def open_measurement(directory):
                          'Use the original acquisition folder, not a reconstruction or a pending job.')
     raw = (root/'request.json').read_bytes()
     q = json.loads(raw)
-    web = 'fileContract' not in q
+    # WEBWORLD writes the AB6 seal contract for matched scatter and rate
+    # backgrounds. Older WEBWORLD requests leave fileContract absent.
+    contract = q.get('fileContract', SEAL)
+    web = contract == SEAL
     if (q.get('kind') != 'acquisition' or q.get('inlineAb6Version') != 'experiment-ab6-inline-v2'
-            or q.get('mcExperiment') or q.get('mcAbsolute') or (not web and q['fileContract'] != FILE_CONTRACT)):
+            or q.get('mcExperiment') or q.get('mcAbsolute') or contract not in (SEAL, FILE_CONTRACT)):
         raise ValueError('ReQon requires a sealed discrete HD AB6 acquisition')
     readout = root / (WEB[bool(q['acquisitionPhysics'].get('empiricalDetector'))] if web else 'readout')
     if chosen not in (root, readout) or readout.resolve() != readout:

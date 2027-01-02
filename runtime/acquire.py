@@ -2,6 +2,7 @@
 import argparse
 import hashlib
 import json
+import os
 from pathlib import Path
 import sys
 from time import perf_counter
@@ -242,13 +243,10 @@ def acquire(args, wire):
         if any(store.io[k] for k in ('geometryLoads','geometryPayloadBytes','coefficientReadBytes')):
             raise RuntimeError('Stored geometry in on-the-fly acquisition')
         row = dict(rank=wire.rank,io=store.io,visits=store.fly.receipt())
-        if st['q'].get('fileContract') == 'miphys-hd-measurements-v1':
-            from ram_scanner import gather as gather_rows
-            rows = gather_rows(wire, [row])
-            if not wire.rank:
-                atomic(args.out/'onfly-ranks.json', rows)
-        else:
-            atomic(args.out/('onfly-rank-%05d.json'%wire.rank),row)
+        from ram_scanner import gather as gather_rows
+        rows = gather_rows(wire, [row])
+        if not wire.rank:
+            atomic(args.out/'onfly-ranks.json', rows)
     store.operators.clear()
     # Preserve the summation order across scheduler and transport jitter.
     # This also keeps the rates entering seeded count generation repeatable.
@@ -310,7 +308,7 @@ def acquire(args, wire):
         background = SavedRandoms(st,plan)
     handoff=getattr(args,'handoff',None)
     if handoff is not None:
-        # Consume the gathered blocks in place. The ordinary packed readout
+        # Consume the gathered blocks in place. The ordinary durable readout
         # is still written and sealed for independent reconstructions.
         handoff['counts']={}
         if background:handoff.update(background={},use_randoms=True)
@@ -375,7 +373,13 @@ def acquire(args, wire):
                 raise ValueError('Expected dataset exceeds 1e18 counts')
         name = block_name(a,b)
         if writer is None:
-            np.save(args.out/name, y, allow_pickle=False)
+            # The WEBWORLD viewer reads individual .npy blocks. Verify the
+            # extent on the open descriptor without reopening each block.
+            with (args.out/name).open('wb') as target:
+                np.save(target, y, allow_pickle=False)
+                target.flush()
+                if os.fstat(target.fileno()).st_size != target.tell():
+                    raise ValueError('Truncated generated detector block: '+name)
         else:
             writer.save(name, y)
         if store.timing:

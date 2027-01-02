@@ -65,6 +65,12 @@ def prepare(root, *, defer_backgrounds=False):
         raise ValueError('Expected finite nonnegative source activity')
     if not q.get('nativeActivitySha256'):
         arrays.save(root/'truth.npy', truth)
+        # The viewer needs truth.npy. Keep the decoded native image on
+        # rank zero for projection, scatter and singles within this MPI job.
+        if defer_backgrounds and q.get('ramPlan'):
+            from ram_scanner import supply_activity
+            q['nativeActivitySha256'] = supply_activity(truth)
+            save(root/'request.json', q)
     if flags.get('crystalVariation'):
         from types import SimpleNamespace
         from miphys_crystals_v107 import state, topology

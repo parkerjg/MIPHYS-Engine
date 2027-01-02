@@ -97,10 +97,11 @@ def run(w, config, progress, *, workspace=ROOT, trace=False):
             if request['corrections'].get('empiricalDetector'):
                 last_directional = len(requests)-1
             # A single decision for all MPI ranks. The scanner and acquisition
-            # are fixed above. Additive terms do not enter the linear operator.
+            # are fixed above. Additive terms and the image-space range
+            # operator do not change the native projector or MPI routes.
             signature = {k:v for k,v in request.items() if k not in ('iterations','subsets')}
             signature['corrections'] = {k:v for k,v in request['corrections'].items()
-                                        if k not in ('randoms','scatter')}
+                                        if k not in ('randoms','scatter','positronRange')}
             current = (signature, spec['ranks'])
             shared.append(mode == 'onfly' and previous == current)
             previous = current
@@ -132,8 +133,9 @@ def run(w, config, progress, *, workspace=ROOT, trace=False):
     job=broadcast(w,job)
     operator_cache = {} if mode == 'onfly' and len(stages)>1 else None
     observation_cache = {} if not w.rank else None
-    # Hand off buffers only for file-mode jobs with a planned inline consumer.
-    handoff = (observation_cache if scanning and len(stages)>1 and 'effectSelection' in config else None)
+    # Both WEBWORLD and file-driven acquisitions have one MPI lifetime.
+    # Acquisition-only jobs release each block immediately after publication.
+    handoff = observation_cache if scanning and len(stages)>1 else None
     session=Session(w.rank,job) if mode=='ultrafast' else None
     history=[]
     def start(label,index,folder):

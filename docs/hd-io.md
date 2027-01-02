@@ -1,16 +1,17 @@
-# HD I/O audit for Engine v0.10
+# HD I/O audit for Engine v0.10.1
 
 The [inventory](hd-io.csv) covers the 171 runtime entries and the Python drivers and modules. Regenerate it with `python3 tests/inventory_hd_io.py > docs/hd-io.csv`. A static call site may use a RAM buffer. The inventory does not measure Lustre wait time or actual I/O.
 
 New standalone acquisitions pack TOF planes and bit-packed pre-PSF support into separate indexed streams. Scatter histories and scalar scatter blocks also use indexed streams. Each timing bin uses a shared randoms expectation scaled for the active face pair. The application still writes durable measurements, required model inputs and receipts. Stored coefficient trees and prior WEBWORLD datasets retain their original layouts.
 
-## Standalone file mode
+## What stays in RAM
 
-The coordinator holds the activity in FP64 memory for singles preparation and forward projection. MPI distributes the directional tables, scanner manifests and bound stage requests. Image broadcasts use the host MPI collective with bounded byte counts. The engine still sums corrections in rank order. Application byte counters describe logical delivery to ranks, independent of the physical network topology.
+The coordinator holds the activity in FP64 memory for singles preparation and forward projection. The WEBWORLD on-the-fly path with in-job scanner preparation also saves `truth.npy` for the viewer and keeps the decoded image available for scatter, singles and projection. MPI distributes the directional tables, scanner manifests and bound stage requests. The on-the-fly acquisition gathers rank statistics into one `onfly-ranks.json` in the readout directory. Image broadcasts use the host MPI collective with bounded byte counts. The engine still sums corrections in rank order. Application byte counters describe logical delivery to ranks, independent of the physical network topology.
 
 ### One sealed readout per batch
 
-- File-mode acquisition writes the packed data for later use. For inline reconstruction it passes the same count arrays to the first recipe. This path checks the manifest, packed file sizes, in-memory count checksums and totals before normalizing in place. It does not reread the newly written count payload. A new ReQon job reads and verifies the saved payload. TOF planes and separate support data can still require reads.
+- Both standalone and WEBWORLD acquisition write measured counts for later use. When an inline reconstruction follows, the coordinator passes the same count arrays to the first recipe. It checks the manifest, in-memory count checksums and totals before normalizing in place. The standalone path also checks published stream sizes. WEBWORLD preserves individual `.npy` blocks for the viewer, checks sizes on the open handles during output and checks the published names in one directory listing. This avoids a full readback of the newly written counts. TOF planes and separate support data can still require reads.
+- An independent ReQon job reads and verifies the saved payload in place. For a sealed WEBWORLD acquisition, it uses the original detector blocks, scanner metadata and any matched #4, #8 and #9 backgrounds. It checks the original acquisition request, readout and background records. No new acquisition or copy of the observations is required. Keep the original files at their recorded paths. See [WEBWORLD inputs](webworld.md).
 - In `summary.json`, `measurementAccess: loaded` means the first initialization of a representation. With `setupReuse.acquisitionHandoff` the counts came from the acquisition buffers. `resident` means previously verified, read-only rates and their digest were retained. The job checks the sealed identity at every stage. A different timing representation can require a new load.
 - The coordinator retains one post-loss randoms representation and the prepared scatter data when compatible. An uncorrected randoms recipe needs only a presence mask. A corrected recipe needs the actual rates. Survival factors are applied once to each newly prepared additive background.
 - A #12-off comparison checks structural support for every native bin. For non-TOF data an included positive randoms expectation at every positive observation in a group proves support for that group. Any other group still uses the original unit-image forward projection. The excluded signal audit is produced either way.
@@ -19,15 +20,27 @@ The coordinator holds the activity in FP64 memory for singles preparation and fo
 
 The job holds at most one rank-local set of directional endpoint weights, keyed by scanner, calibration, exact rank ranges and the ordered pair bytes. The shared arrays are read-only. Angular redistribution and crystal-dependent scaling bypass this endpoint cache. Each incompatible stage rebuilds its support, sensitivity and routing. The #12-off operator always uses geometric response.
 
-Consecutive non-TOF, non-redistributed recipes with the same linear operator and partition can reuse the eight local sensitivities and route links. Only iteration count, subset count or the additive #4 and #8 correction choices may differ. The original rank sum and grouping order are preserved. An identical subset schedule can also reuse the reduced sensitivities. Images, prediction buffers, correction ratios and unsupported-bin audits start fresh.
+Consecutive recipes can share setup when the detector model, projection, timing representation, measurement and rank partition agree. This includes links for each active TOF plane. The original rank sum and grouping order are preserved. Images, prediction buffers, correction ratios and unsupported-bin audits start fresh.
 
-Each summary's `setupReuse` records the decisions, the number of reused directional pairs and the number of native support projections. `setupSecondsByPhase` gives coordinator elapsed time including waits within reconstruction setup. The batch scanner and acquisition stages are separate. All reuse ends with the MPI job.
+For an acquisition with #6, compatible recipes can also retain the detector point spread function when the correction is enabled, or the support before detector blur when it is disabled. Switching #6 requires a new setup.
+
+| Change between adjacent recipes | Work that can be reused | Work to repeat |
+| --- | --- | --- |
+| Iteration count only | Routes, local and reduced sensitivities, initial #12-off support masks | Iterations starting from the initial image |
+| Subset count | Routes and eight native sensitivities | Group and reduce sensitivities for the new schedule, check #12-off support |
+| Positron range #1 | Routes and native sensitivities | Reduce sensitivities with the selected image model and check #12-off support |
+| Additive #4 or #8 correction | Routes and sensitivities | Bind the selected background and check #12-off support |
+| #2, #3, #5, #6, #9, #10, #11 or #12 correction | Compatible measurement and background buffers, eligible endpoint weights | Prepare the changed operator, routing and sensitivities |
+
+Each summary's `setupReuse` records `routing`, `nativeSensitivities`, `subsetSensitivities` and `initialSupport` separately. Inspect `directionalPairs` for the number of reused directional pairs. Zero `supportProjections` can indicate reused masks, support established by positive randoms or a recipe without a #12-off comparison. `setupSecondsByPhase` gives coordinator elapsed time including waits within reconstruction setup. The batch scanner and acquisition stages are separate. All RAM reuse ends with the MPI job.
 
 Reserve `--trace` for small runs. It saves each update and retains the prediction blocks of a whole logical subset before writing them. The production memory estimate excludes these diagnostic copies.
 
 Temporary setup, native compilation, geometry metadata, any supplied attenuation map, results, timings and optional traces still involve file I/O. For stored projection, the existing V2 coefficient tree remains a dependency. See [saved geometry verification](stored.md) for its extra I/O and limits. The file-based changes leave prepared-stage readout storage compatible with prior versions.
 
-## Inherited v0.4 behavior for prepared jobs
+## Historical baseline for prepared jobs
+
+The table records v0.4 behavior. For v0.10.1 the [current reuse rules](#what-stays-in-ram) and [effect guide](effects.md) apply.
 
 | Path | v0.4 behavior and remaining exposure |
 |---|---|

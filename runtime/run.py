@@ -151,13 +151,15 @@ def solve(args,w):
     op_cache = getattr(args,'operator_cache',None)
     prepared = op_cache.pop('prepared',None) if op_cache is not None else None
     reuse = prepared is not None
-    retain = bool(op_cache is not None and getattr(args,'retain_setup',False)
-                  and mode=='onfly' and not timed and not st.get('applyAngularRows'))
+    retain = bool(op_cache is not None and getattr(args,'retain_setup',False) and mode=='onfly')
     metadata_done=clock()
     if mode=='onfly' and (args.fixture or args.cache or args.threads!=1):
         raise ValueError('On-the-fly needs a native AB6 request, one thread and no coefficient cache')
     apply_range = flags.get('positronRange', False)
     apply_angular = flags.get('nonCollinearity', False) and not st.get('applyAngularRows')
+    # Native sensitivities precede image-space corrections. The reduced
+    # sensitivities and initial support must also match those corrections.
+    reduction_key = (subsets,apply_range,apply_angular)
     corrected = apply_range or apply_angular
     image_model = None
     if corrected:
@@ -182,16 +184,19 @@ def solve(args,w):
     bounds=[(lo,hi)] if args.ultrafast else list(zip(cuts,cuts[1:]))
     layout=dict(groups=bounds,retainEndpoints=assignment['retainEndpoints'])
     if reuse:
-        store,local_sens,links,previous_subsets,previous_sens = prepared
+        store,local_sens,links,previous_key,previous_sens = prepared
         del prepared
         if (store.spans != bounds or store.direct != bool(st.get('direct')) or
-                store.plan != plan or store.timing or timed or not store.fly):
+                store.plan != plan or not store.fly or (store.timing is not None) != timed or
+                st['start'] or st['factor']!=1 or tuple(st['shape'])!=tuple(cfg['grid'][::-1]) or
+                store.angular_rows != bool(st.get('applyAngularRows'))):
             raise ValueError('Rank assignment or projector changed between compatible stages')
         store.args,store.st,store.tables = args,st,tables
         store.io = {k:0 for k in store.io}
         store.fly.stats.fill(0)
         store.imageClears=store.imageSums=0
-        if not store.direct:store.io['coefficientsReused']=hi-lo
+        if not store.direct:
+            store.io['coefficientsReused']=sum(len(op.pairs) for op in store.operators.values())
     else:
         links=None
         store=RankStore(args,Kernel(args.build/'miphys_osem.so'),plan,st,tables,(lo,hi),segs,layout,mode)
@@ -206,7 +211,7 @@ def solve(args,w):
     if use_rates and not reuse:
         from rate_survival import sensitivity_tables
         setup_tables=sensitivity_tables(w,st,readout,rate)
-    if (st.get('direct') and flags.get('detectorPsf')
+    if (not reuse and st.get('direct') and flags.get('detectorPsf')
             and (st.get('crystalChannels') is not None or use_rates)):
         from detector_support import shared_psf
         st['detectorFacePsf']=shared_psf(w,st)
@@ -286,8 +291,13 @@ def solve(args,w):
     if manifest and 'detectorPsf' in manifest['identity'].get('detectorModels',{}):
         from geometric_detector import face_response
         from detector_support import original_support
-        if flags.get('detectorPsf'):psf=st.get('detectorFacePsf') or face_response(st)
+        # The matched operator fixes #6 as well. Keep just the active
+        # representation on the coordinator so the next recipe needs no
+        # support reads or rank-wide PSF setup.
+        if reuse:psf,ideal_support=op_cache.pop('psf_support')
+        elif flags.get('detectorPsf'):psf=st.get('detectorFacePsf') or face_response(st)
         else:ideal_support=original_support(readout,manifest)
+        if retain:op_cache['psf_support']=(psf,ideal_support)
     from combined_detector import measured_mask
     options=dict(measured_mask=measured_mask(st) if manifest else None,psf=psf,ideal_support=ideal_support,background=background,use_randoms=use_randoms,rate=rate if use_rates else None,scatter=scatter)
     timed_acq='timing' in plan
@@ -303,6 +313,7 @@ def solve(args,w):
         if rank:planes=[None]*len(rw)
         def plane_options(t):
             kw=dict(options)
+            if links is not None:kw['prepared_links']=links[t]
             if not rank and saved.support is not None:kw['ideal_support']=saved.support[t]
             if background is not None:
                 kw['background']=TimedBackground(background,rw[t],use_randoms)
@@ -317,7 +328,7 @@ def solve(args,w):
     routing_done=clock()
     image_bytes=int(store.nv)*8*(1 if rank else w.size-1)
     incoming=[] if rank else [np.empty(store.nv) for r in range(1,w.size)]
-    same_subsets=reuse and previous_subsets==subsets
+    same_subsets=reuse and previous_key==reduction_key
     if same_subsets:
         sens=previous_sens
     else:
@@ -351,19 +362,26 @@ def solve(args,w):
         if manifest and manifest.get('physicalCounts', {}).get('measuredCounts') == 0:
             image.fill(0.)
         if args.fixture:np.testing.assert_allclose(sens,data['sensitivity'],rtol=5e-12,atol=1e-12)
+    reused_support=False
     if comparison:
         # Freeze unsupported bins once against the initial unit image.
-        # Use each subset's actual attenuation, TOF, normalization and backgrounds.
+        # A changed additive correction can expose structural zeros even
+        # when every route and sensitivity is unchanged.
+        support_key=(reduction_key,use_randoms,bool(flags.get('scatter')))
+        prior_support=op_cache.pop('support',None) if op_cache is not None else None
+        reused_support=bool(reuse and prior_support and prior_support[0]==support_key)
+        support=prior_support[1] if reused_support else None
+        del prior_support
         if not rank:
             from exchange import InitialSupport
-            support = []
-            for plane in (routes.planes if timed else [routes]):
-                plane.comparison = InitialSupport()
-                support.append(plane.comparison)
+            active_planes=routes.planes if timed else [routes]
+            if not reused_support:support=[InitialSupport() for plane in active_planes]
+            for index,plane in enumerate(active_planes):
+                plane.comparison=support[index]
         # Positive additive randoms alone can prove support. For every other
         # bin use the original exact unit projection, with one image broadcast.
-        needed=np.ones(8,dtype='u1')
-        if not timed and use_randoms:
+        needed=np.full(8,not reused_support,dtype='u1')
+        if not reused_support and not timed and use_randoms:
             if not rank:
                 for sub in range(8):
                     keys=[k for k in obs if sum(k)//2%8==sub]
@@ -378,7 +396,7 @@ def solve(args,w):
                 routes.start(sub)
                 store.apply(sub,routes,projected,False)
                 routes.exchange(sub)
-            elif not rank:
+            elif not rank and not reused_support:
                 for key,y in obs.items():
                     if sum(key)//2%8==sub:
                         support[0].apply(key,y,background[key],y>0)
@@ -513,7 +531,10 @@ def solve(args,w):
     if retain:
         # Keep no images, ratios, stage-specific support audits or MPI requests.
         store.args=store.st=store.tables=None
-        op_cache['prepared']=(store,local_sens,(routes.local,routes.peers),subsets,sens)
+        prepared_links=([(plane.local,plane.peers) for plane in routes.planes]
+                        if timed else (routes.local,routes.peers))
+        op_cache['prepared']=(store,local_sens,prepared_links,reduction_key,sens)
+        if comparison:op_cache['support']=(support_key,support)
     if rank:w.tell(json.dumps(rec,allow_nan=False).encode(),0);return
     ranks=[rec]+[json.loads(w.hear(p).tobytes()) for p in range(1,w.size)]
     os.link(out/images[-1],out/'reconstruction.nii')
@@ -537,7 +558,7 @@ def solve(args,w):
         images=images,workerReports=ranks)
     job['setupReuse']=dict(acquisitionHandoff=generated is not None,
         nativeSensitivities=reuse,subsetSensitivities=same_subsets,
-        routing=reuse,randoms=have_randoms,scatter=have_scatter,
+        routing=reuse,randoms=have_randoms,scatter=have_scatter,initialSupport=reused_support,
         directionalPairs=sum(r['setupIO']['coefficientsReused'] for r in ranks),
         supportProjections=int(needed.sum()) if comparison else 0)
     job['setupSecondsByPhase']=dict(metadata=metadata_done-start,

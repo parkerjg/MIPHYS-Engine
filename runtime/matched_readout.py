@@ -155,7 +155,7 @@ def observations(folder, manifest, timing=None, generated=None):
     sampled = model is not None and model['settings']['poisson']
     dtype = np.dtype('<i8' if sampled else '<f8')
     signal = 0
-    if generated is not None:
+    if generated is not None and 'arrayIndexSha256' in manifest:
         # The index is already SHA-checked by read_manifest. Check published
         # extents without an immediate full readback of the new count stream.
         from miphys_array_store_v150 import INDEX
@@ -169,6 +169,12 @@ def observations(folder, manifest, timing=None, generated=None):
             extents[pack]=max(extents.get(pack,0),entry['offset']+entry['bytes'])
         if any((folder/name).stat().st_size!=size for name,size in extents.items()):
             raise ValueError('Truncated generated readout')
+    elif generated is not None:
+        # WEBWORLD extents were checked on write. Check the published names
+        # with one directory listing, then verify every count digest in RAM.
+        import os
+        if not {item['file'] for item in manifest['blocks']}.issubset(os.listdir(folder)):
+            raise ValueError('Missing generated detector block')
     for item in manifest['blocks']:
         a,b = item['faces']
         if (not 0 <= a < b < dims['faces'] or (a,b) in observed
