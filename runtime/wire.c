@@ -1,7 +1,7 @@
 #include <mpi.h>
 #include <stdint.h>
 
-/* Application messages travel only between rank zero and one worker. */
+/* Point-to-point messages and broadcasts share one MPI lifetime. */
 int begin(int *rank, int *size) {
     int level;
     if (MPI_Init_thread(0,0,MPI_THREAD_FUNNELED,&level) || level<MPI_THREAD_FUNNELED) return 1;
@@ -17,6 +17,18 @@ int move(void *buf, uint64_t bytes, int peer, int sending) {
                        : MPI_Recv(p,n,MPI_BYTE,peer,10,MPI_COMM_WORLD,&status);
         if(rc) return rc;
         if(!sending){int got; if(MPI_Get_count(&status,MPI_BYTE,&got)||got!=n)return 1;}
+        p+=n; bytes-=n;
+    }
+    return 0;
+}
+/* A logical subset uses the same image on every rank. Leave the collective
+   topology to the local MPI implementation. No floating point reduction. */
+int broadcast_image(void *buf, uint64_t bytes) {
+    char *p=(char*)buf;
+    while (bytes) {
+        int n=bytes > (1u<<26) ? (1u<<26) : (int)bytes;
+        int rc=MPI_Bcast(p,n,MPI_BYTE,0,MPI_COMM_WORLD);
+        if (rc) return rc;
         p+=n; bytes-=n;
     }
     return 0;

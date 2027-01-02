@@ -31,6 +31,7 @@ def readout(action, verified=None):
         "acquisitionSeconds": manifest["seconds"] if action == "generated" else 0,
         "executionPlanSha": hashlib.sha256(Path("execution.json").read_bytes()).hexdigest(),
     })
+    return manifest
 
 
 def results():

@@ -1,6 +1,7 @@
 """One web submission, one MPI lifetime. Stage records stay independently readable."""
 import fcntl
 import gc
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -27,6 +28,24 @@ KEYS = ('positronRange','nonCollinearity','attenuation','scatter','energyEfficie
         'detectorPsf','countStatistics','randoms','rateEffects','tof','crystalNormalization','empiricalDetector')
 
 
+def acquisition_effects(st, doc, generated):
+    """Check the sealed forward model independently of any reconstruction switches."""
+    identity = doc['identity']
+    detector = identity.get('detectorModels', {})
+    physics = st['q']['acquisitionPhysics']
+    # #3 belongs to the acquisition even if a replay deliberately omits AC.
+    attenuation = doc.get('attenuation',bool(physics.get('attenuation')))
+    if generated:require(attenuation == bool(st['attenuation']), 'Invalid #3 acquisition receipt')
+    present = ('positronRange' in identity, 'nonCollinearity' in identity, attenuation,
+               'scatter' in identity, 'energyEfficiency' in detector, 'detectorPsf' in detector,
+               'physicalCounts' in doc, 'randoms' in identity, 'rateEffects' in identity,
+               'timing' in identity, 'crystalVariation' in identity, bool(identity['responseSha']))
+    for index, enabled in enumerate(present, 1):
+        name = 'crystalVariation' if index == 11 else KEYS[index-1]
+        require(bool(physics.get(name)) == enabled, f'Acquisition effect #{index} differs from sealed data')
+    return [i for i, enabled in enumerate(present, 1) if enabled]
+
+
 def broadcast(w, data):
     if w.rank:
         return json.loads(w.hear(0).tobytes())
@@ -39,23 +58,27 @@ def broadcast(w, data):
 def run(w, config, progress, *, workspace=ROOT, trace=False):
     stages = config['stages']
     first = Path(stages[0]['folder'])
-    from ram_scanner import setup
+    from ram_scanner import setup,fan,immutable
     setup(w,config,workspace)
     if config.get('background') and config.get('dataset'):
         inline.finish_backgrounds(w,config)
-    initial = load(first/'execution.json')
+    initial = json.loads(fan(w,None if w.rank else (first/'execution.json').read_bytes()))
     mode = config['strategy']
     scanning = config['acquire']
     require(mode in ('ultrafast','conventional','onfly') and initial['mode']==mode,'Invalid strategy')
     require(w.size==initial['nodes']*initial['ranksPerNode'],'Placement changed')
     readout = Path(initial['matchedReadout'])
     inline_source = config['inlineSource']
-    acq = Path(load(first/'request.json')['acquisition']).resolve()
+    acq = Path(broadcast(w,None if w.rank else load(first/'request.json')['acquisition'])).resolve()
     scanner = load(first/'scanner-plan.json')
     job = None
     temp = None
     lock = None
     if not w.rank:
+        previous = None
+        shared = []
+        requests = []
+        last_directional = -1
         for item in stages:
             folder = Path(item['folder'])
             for name,key in [('request.json','request'),('execution.json','execution'),('scanner-plan.json','scanner')]:
@@ -68,6 +91,19 @@ def run(w, config, progress, *, workspace=ROOT, trace=False):
                     and load(folder/'scanner-plan.json')==scanner,'Incompatible stage')
             if config['background']:
                 inline.bind(folder)
+            raw = (folder/'request.json').read_bytes()
+            requests.append(hashlib.sha256(raw).hexdigest())
+            request=json.loads(raw)
+            if request['corrections'].get('empiricalDetector'):
+                last_directional = len(requests)-1
+            # A single decision for all MPI ranks. The scanner and acquisition
+            # are fixed above. Additive terms do not enter the linear operator.
+            signature = {k:v for k,v in request.items() if k not in ('iterations','subsets')}
+            signature['corrections'] = {k:v for k,v in request['corrections'].items()
+                                        if k not in ('randoms','scatter')}
+            current = (signature, spec['ranks'])
+            shared.append(mode == 'onfly' and previous == current)
+            previous = current
         from otf_prepare import check_inputs
         if not load(acq/'request.json').get('ramPlan') and not (mode=='onfly' and config.get('replayScene')):
             check_inputs(scanner, mode, load(acq/'request.json'), acq)
@@ -86,18 +122,30 @@ def run(w, config, progress, *, workspace=ROOT, trace=False):
         factors = st['attenuation'][0] if st['attenuation'] else None
         if generate:
             temp=tempfile.TemporaryDirectory(dir=readout.parent,prefix='.ab6-')
-        job=dict(acquisition=str(acq),acquisitionSha=digest(acq/'request.json'),
+        job=dict(acquisition=str(acq),acquisitionSha=digest(acq/'request.json'),shared=shared,requests=requests,
+                 lastDirectional=last_directional,
                  geometrySha=scanner['geometryManifestSha256'],responseSha=scanner['responseManifestSha256'],
                  shape=list(st['shape']),pairs=initial['incidentPairs'],nodes=initial['nodes'],rpn=initial['ranksPerNode'],
                  factorRoot=str(factors) if factors else None,factorSha=digest(factors/'manifest.json') if factors else None,
                  pending=str(Path(temp.name)/'readout') if generate else None)
         del st
     job=broadcast(w,job)
+    operator_cache = {} if mode == 'onfly' and len(stages)>1 else None
+    observation_cache = {} if not w.rank else None
+    # Hand off buffers only for file-mode jobs with a planned inline consumer.
+    handoff = (observation_cache if scanning and len(stages)>1 and 'effectSelection' in config else None)
     session=Session(w.rank,job) if mode=='ultrafast' else None
     history=[]
     def start(label,index,folder):
         gc.collect()
+        path=folder/'request.json'
+        raw=fan(w,None if w.rank else path.read_bytes())
+        require(hashlib.sha256(raw).hexdigest()==job['requests'][index], 'Bound stage request changed')
+        immutable[path]=raw
         if not w.rank:
+            require(digest(folder/'execution.json')==stages[index]['execution']
+                    and digest(folder/'scanner-plan.json')==stages[index]['scanner'],
+                    'Stage assignment or scanner changed')
             progress.update(index=index,stage=label,updated=time.time())
             atomic(workspace/'batch-status.json',progress)
             print(label,mode,flush=True)
@@ -117,26 +165,35 @@ def run(w, config, progress, *, workspace=ROOT, trace=False):
     if job['pending']:
         start('acquire',0,first)
         pending=Path(job['pending'])
-        acquire(SimpleNamespace(execution_plan=first/'execution.json',build=ROOT,out=pending,inline=True,session=session),w)
+        acquire(SimpleNamespace(execution_plan=first/'execution.json',build=ROOT,out=pending,
+                                inline=True,session=session,handoff=handoff,
+                                operator_cache=operator_cache if job['lastDirectional']>0 else None),w)
         finish('acquire')
         if not w.rank:
             from matched_readout import read_manifest
-            doc=read_manifest(pending,state(first,scanner,acquiring=True),scanner)
+            st=state(first,scanner,acquiring=True,metadata_only=True)
+            doc=read_manifest(pending,st,scanner)
+            if 'effectSelection' in config:
+                progress['acquisitionEffects']=acquisition_effects(st,doc,True)
+                require(progress['acquisitionEffects']==config['effectSelection']['acquisition'],
+                        'Acquisition differs from the selected effects')
             require(doc['positiveBins']>0 and doc['measuredSignal']>0,'Empty measurement')
             pending.rename(readout)
             temp.cleanup()
-            receipt.readout('generated',state(first,scanner,acquiring=True))
+            receipt.readout('generated',st)
+            del st,doc
             if scanning:
                 inline.check(first,True)
                 progress['done']=1
     if not w.rank:
         if lock:lock.close()
         progress['readoutSha256']=digest(readout/'blocks.json')
+        if handoff is not None:
+            require(handoff['generated_sha']==progress['readoutSha256'],'Generated readout changed')
     sha=broadcast(w,progress.get('readoutSha256'))
     measured=None
     # One validated observation set per batch on the coordinator. Stages
     # still validate their own sealed measurement and correction metadata.
-    observation_cache = {} if not w.rank else None
     for i,item in enumerate(stages):
         if i==0 and scanning:continue
         folder=Path(item['folder'])
@@ -144,16 +201,28 @@ def run(w, config, progress, *, workspace=ROOT, trace=False):
         os.chdir(folder)
         if not w.rank:
             require(digest(readout/'blocks.json')==sha,'Measurement changed')
-            if not (i==0 and job['pending']):receipt.readout('reused',state(folder,scanner))
+            if not (i==0 and job['pending']):
+                st=state(folder,scanner,metadata_only=True)
+                doc=receipt.readout('reused',st)
+                if i==0 and 'effectSelection' in config:
+                    progress['acquisitionEffects']=acquisition_effects(st,doc,False)
+                    require(progress['acquisitionEffects']==config['effectSelection']['acquisition'],
+                            'Readout differs from the selected acquisition')
+                del st,doc
             if inline_source:inline.check(folder)
         start(label,i,folder)
         solve(SimpleNamespace(execution_plan=folder/'execution.json',build=ROOT,out=folder,
               mode=mode,fixture=None,trace=trace,session=session,readout=readout,
-              observation_cache=observation_cache,readout_sha=sha),w)
+              observation_cache=observation_cache,readout_sha=sha,operator_cache=operator_cache,
+              retain_setup=i+1<len(stages) and job['shared'][i+1]),w)
         finish(label)
+        if operator_cache is not None and i>=job['lastDirectional']:
+            operator_cache.pop('directionalEndpoints',None)
         if not w.rank:
             r=load(folder/'summary.json')
             recipe=load(folder/'request.json')
+            require(r['requestSha']==job['requests'][i] and
+                    r['executionPlanSha']==item['execution'],'Stage request or layout changed during execution')
             flags=recipe['corrections']
             iterations, subsets = recipe['iterations'], recipe['subsets']
             require(r['complete'] and r['completedUpdates']==iterations*subsets and r['mode']==mode and

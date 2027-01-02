@@ -113,6 +113,9 @@ def solve(args,w):
     manifest = read_manifest(readout,st,plan) if not rank and not args.fixture else None
     flags = {} if args.fixture else st['r']['corrections']
     cache = getattr(args, 'observation_cache', None)
+    use_randoms = bool(flags.get('randoms'))
+    resident = False
+    generated = None
     timed = bool(st.get('timed'))
     unblurred = bool(timed and st.get('direct') and st['q']['acquisitionPhysics'].get('detectorPsf')
                      and not flags.get('detectorPsf'))
@@ -120,8 +123,37 @@ def solve(args,w):
         # A TOF view has different storage and support needs. Drop it before
         # setup if the next stage needs a different representation.
         identity = (readout, args.readout_sha, timed, unblurred)
-        if cache.get('identity') != identity:
+        if 'generated_sha' in cache:
+            if cache.pop('generated_sha')!=args.readout_sha:
+                raise ValueError('Acquisition handoff differs from sealed readout')
+            generated=cache.pop('counts')
+        elif cache.get('identity',())[:2] != identity[:2]:
             cache.clear()
+        elif cache['identity'] != identity:
+            # Timing changes the observations and support, but not the
+            # underlying rate-weighted scatter and randoms expectations.
+            for key in ('observations','measured_sha','timing'):
+                cache.pop(key,None)
+        resident = 'observations' in cache
+        # Retain only the one representation budgeted for the next stage.
+        # A mask can be derived from rates, but cannot restore those rates.
+        if 'background' in cache and cache['use_randoms'] != use_randoms:
+            if use_randoms:
+                del cache['background']
+            else:
+                for key in cache['background']:
+                    mask=cache['background'][key]>0
+                    mask.flags.writeable=False
+                    cache['background'][key]=mask
+                cache['use_randoms']=False
+    have_randoms = cache is not None and 'background' in cache
+    have_scatter = cache is not None and 'scatter' in cache
+    op_cache = getattr(args,'operator_cache',None)
+    prepared = op_cache.pop('prepared',None) if op_cache is not None else None
+    reuse = prepared is not None
+    retain = bool(op_cache is not None and getattr(args,'retain_setup',False)
+                  and mode=='onfly' and not timed and not st.get('applyAngularRows'))
+    metadata_done=clock()
     if mode=='onfly' and (args.fixture or args.cache or args.threads!=1):
         raise ValueError('On-the-fly needs a native AB6 request, one thread and no coefficient cache')
     apply_range = flags.get('positronRange', False)
@@ -149,25 +181,41 @@ def solve(args,w):
     segs=segments_for_range(plan,lo,hi)
     bounds=[(lo,hi)] if args.ultrafast else list(zip(cuts,cuts[1:]))
     layout=dict(groups=bounds,retainEndpoints=assignment['retainEndpoints'])
-    store=RankStore(args,Kernel(args.build/'miphys_osem.so'),plan,st,tables,(lo,hi),segs,layout,mode)
+    if reuse:
+        store,local_sens,links,previous_subsets,previous_sens = prepared
+        del prepared
+        if (store.spans != bounds or store.direct != bool(st.get('direct')) or
+                store.plan != plan or store.timing or timed or not store.fly):
+            raise ValueError('Rank assignment or projector changed between compatible stages')
+        store.args,store.st,store.tables = args,st,tables
+        store.io = {k:0 for k in store.io}
+        store.fly.stats.fill(0)
+        store.imageClears=store.imageSums=0
+        if not store.direct:store.io['coefficientsReused']=hi-lo
+    else:
+        links=None
+        store=RankStore(args,Kernel(args.build/'miphys_osem.so'),plan,st,tables,(lo,hi),segs,layout,mode)
     rate=None
     use_rates=bool(flags.get('rateEffects'))
     if manifest and 'rateEffects' in manifest['identity']:
         from rate_survival import Tables
-        rate=Tables(st,readout,manifest['rateEffects'],primary=use_rates or 'scatter' in manifest['identity'],random='randoms' in manifest['identity'])
+        rate=Tables(st,readout,manifest['rateEffects'],
+                    primary=use_rates or ('scatter' in manifest['identity'] and not have_scatter),
+                    random='randoms' in manifest['identity'] and not have_randoms)
     setup_tables=None
-    if use_rates:
+    if use_rates and not reuse:
         from rate_survival import sensitivity_tables
         setup_tables=sensitivity_tables(w,st,readout,rate)
     if (st.get('direct') and flags.get('detectorPsf')
-            and (st.get('crystalChannels') is not None or setup_tables is not None)):
+            and (st.get('crystalChannels') is not None or use_rates)):
         from detector_support import shared_psf
         st['detectorFacePsf']=shared_psf(w,st)
-    local_sens=store.prepare(None,rank,setup_tables)
+    if not reuse:
+        local_sens=store.prepare(None,rank,setup_tables)
     del setup_tables
+    operator_done=clock()
     obs=None
     if not rank:
-        resident = bool(cache)
         if resident:
             obs, saved = cache['observations'], cache['timing']
         else:
@@ -175,7 +223,7 @@ def solve(args,w):
             if timed:
                 from tof import SavedPlanes
                 saved=SavedPlanes(readout,manifest,unblurred)
-            obs=data['observed'] if args.fixture else observations(readout,manifest,saved)
+            obs=data['observed'] if args.fixture else observations(readout,manifest,saved,generated)
             if saved and saved.positive!=manifest['timing']['positiveTimingBins']:
                 raise ValueError('TOF inventory differs')
             if cache is not None:
@@ -184,34 +232,55 @@ def solve(args,w):
                 cache.update(identity=identity, observations=obs, timing=saved)
     measured_sha=None
     if not rank:
-        h=hashlib.sha256()
-        for fa,fb in sorted(obs):
-            h.update(np.array([fa,fb],dtype='<u4').tobytes())
-            h.update(memoryview(obs[fa,fb]).cast('B'))
-        measured_sha=h.hexdigest()
+        if resident:
+            measured_sha=cache['measured_sha']
+        else:
+            h=hashlib.sha256()
+            for fa,fb in sorted(obs):
+                h.update(np.array([fa,fb],dtype='<u4').tobytes())
+                h.update(memoryview(obs[fa,fb]).cast('B'))
+            measured_sha=h.hexdigest()
+            if cache is not None:cache['measured_sha']=measured_sha
     randoms = None
     background = None
-    use_randoms = flags.get('randoms',False)
     if manifest and 'randoms' in manifest['identity']:
         from random_background import SavedRandoms
         randoms = SavedRandoms(st,plan)
         if randoms.entries.keys() != obs.keys():
             raise ValueError('Measured counts and random background cover different face pairs')
-        background={}
-        for key,values in randoms.blocks():
-            if rate is not None:
-                values=values*rate.random_block(key)
-            background[key]=values if use_randoms else values>0
+        if have_randoms:
+            background=cache['background']
+            if background.keys()!=obs.keys():raise ValueError('Incomplete randoms handoff')
+        else:
+            background={}
+            for key,values in randoms.blocks():
+                if rate is not None:
+                    values=values*rate.random_block(key)
+                block=values if use_randoms else values>0
+                block.flags.writeable=False
+                background[key]=block
+            if cache is not None:cache.update(background=background,use_randoms=use_randoms)
         if rate is not None:rate.random=None
     scatter=None
     if manifest and 'scatter' in manifest['identity']:
         from scatter_background import SavedScatter
-        scatter=SavedScatter(st,plan,bool(flags.get('scatter')))
+        if have_scatter:
+            from copy import copy
+            scatter=copy(cache['scatter'])
+            scatter.corrected=bool(flags.get('scatter'))
+        else:
+            scatter=SavedScatter(st,plan,bool(flags.get('scatter')))
+            scatter.apply_survival(rate)
+            if cache is not None:
+                cache['scatter']=scatter
         if not scatter.bins.keys()<=obs.keys():raise ValueError('Scatter faces missing from the matched readout')
-        scatter.apply_survival(rate)
+        if not have_scatter or generated is not None:
+            for values in (*scatter.bins.values(),*scatter.events.values()):
+                for a in values:a.flags.writeable=False
         if not np.isclose(scatter.after,manifest['scatter']['after'],rtol=2e-12,atol=0):
             raise ValueError('Scatter expectation differs from the matched readout')
         if rate is not None and not use_rates:rate.primary=None
+    observations_done=clock()
     psf=None
     ideal_support=None
     if manifest and 'detectorPsf' in manifest['identity'].get('detectorModels',{}):
@@ -242,23 +311,33 @@ def solve(args,w):
         routes=TimingRoutes(w,store,planes,(plane_options(t) for t in range(len(rw))))
         prediction_bytes=routes.bytes(rank)
     else:
-        routes=Routes(w,store,obs,**options)
+        routes=Routes(w,store,obs,prepared_links=links,**options)
         links=routes.local if rank else [l for peer,group in routes.peers.items() if peer for l in group]
         prediction_bytes=[int(sum(l.count for l in links if l.sub==s))*8 for s in range(8)]
+    routing_done=clock()
     image_bytes=int(store.nv)*8*(1 if rank else w.size-1)
     incoming=[] if rank else [np.empty(store.nv) for r in range(1,w.size)]
-    sens=[]
-    for bins in schedule:
-        # Each native bin belongs to exactly one subset. Reuse its first buffer.
-        partial = local_sens[bins[0]]
-        for native in bins[1:]:
-            partial += local_sens[native]
-        pending=w.post(incoming) if not rank else []
-        total=w.sum_image(partial,incoming,pending)
-        if not rank:sens.append(image_model.transpose(total) if corrected else total)
+    same_subsets=reuse and previous_subsets==subsets
+    if same_subsets:
+        sens=previous_sens
+    else:
+        if reuse:del previous_sens
+        sens=[]
+        for bins in schedule:
+            # Group in the original FP64 order. Preserve all eight native
+            # arrays only when the next recipe can use this operator.
+            partial = local_sens[bins[0]]
+            if retain and len(bins)>1:partial=partial.copy()
+            for native in bins[1:]:
+                partial += local_sens[native]
+            pending=w.post(incoming) if not rank else []
+            total=w.sum_image(partial,incoming,pending)
+            if not rank:sens.append(image_model.transpose(total) if corrected else total)
+        del partial, total
     if not rank and getattr(args, 'trace', False):
         np.save(out/'sensitivities.npy',np.asarray(sens),allow_pickle=False)
-    del partial, local_sens
+    if not retain:del local_sens
+    sensitivities_done=clock()
     image=np.empty(int(np.prod(shape)) if not rank else store.nv)
     if not rank:
         supported=np.zeros(image.size,bool)
@@ -281,12 +360,29 @@ def solve(args,w):
             for plane in (routes.planes if timed else [routes]):
                 plane.comparison = InitialSupport()
                 support.append(plane.comparison)
-        for sub in range(8):
-            routes.start(sub)
+        # Positive additive randoms alone can prove support. For every other
+        # bin use the original exact unit projection, with one image broadcast.
+        needed=np.ones(8,dtype='u1')
+        if not timed and use_randoms:
+            if not rank:
+                for sub in range(8):
+                    keys=[k for k in obs if sum(k)//2%8==sub]
+                    if all(not np.any((obs[k]>0) & ~(background[k]>0)) for k in keys):
+                        needed[sub]=0
+            w.image(needed)
+        if needed.any():
             projected = image_model.forward(image) if image_model is not None else image
             w.image(projected)
-            store.apply(sub,routes,projected,False)
-            routes.exchange(sub)
+        for sub in range(8):
+            if needed[sub]:
+                routes.start(sub)
+                store.apply(sub,routes,projected,False)
+                routes.exchange(sub)
+            elif not rank:
+                for key,y in obs.items():
+                    if sum(key)//2%8==sub:
+                        support[0].apply(key,y,background[key],y>0)
+        if needed.any():del projected
         if not rank:
             for item in support:
                 item.recording = False
@@ -414,6 +510,10 @@ def solve(args,w):
             raise RuntimeError('Unexpected CSR load in on-the-fly reconstruction')
         rec['fly']=store.fly.receipt()
     if timed_acq:rec['peakProcessGiB']=max(rec['peakProcessGiB'],memory.max_rank/2**30)
+    if retain:
+        # Keep no images, ratios, stage-specific support audits or MPI requests.
+        store.args=store.st=store.tables=None
+        op_cache['prepared']=(store,local_sens,(routes.local,routes.peers),subsets,sens)
     if rank:w.tell(json.dumps(rec,allow_nan=False).encode(),0);return
     ranks=[rec]+[json.loads(w.hear(p).tobytes()) for p in range(1,w.size)]
     os.link(out/images[-1],out/'reconstruction.nii')
@@ -435,6 +535,17 @@ def solve(args,w):
         wireSha=digest(args.build/'wire.so'),kernelSha=digest(args.build/'miphys_osem.so'),coefficientPolicy=args.coefs,
         initialSetupSeconds=setup,iterationComputeSeconds=iteration_times,totalWallSeconds=clock()-start,
         images=images,workerReports=ranks)
+    job['setupReuse']=dict(acquisitionHandoff=generated is not None,
+        nativeSensitivities=reuse,subsetSensitivities=same_subsets,
+        routing=reuse,randoms=have_randoms,scatter=have_scatter,
+        directionalPairs=sum(r['setupIO']['coefficientsReused'] for r in ranks),
+        supportProjections=int(needed.sum()) if comparison else 0)
+    job['setupSecondsByPhase']=dict(metadata=metadata_done-start,
+        operatorAndLocalSensitivity=operator_done-metadata_done,
+        observationsAndBackgrounds=observations_done-operator_done,
+        routing=routing_done-observations_done,
+        sensitivityReduction=sensitivities_done-routing_done,
+        support=setup-(sensitivities_done-start))
     if comparison:
         job.update(auditPolicy='exclude-structural-zeros',excludedSignalTotals=audit,
                    reconstructionOperator='geometric',exclusionSha=digest(out/'uncorrected-mc-support.json'))

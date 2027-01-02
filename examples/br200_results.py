@@ -31,7 +31,7 @@ def verify(mode, commit, run, *paths):
     status = read(workspace/'batch-status.json')
     stages = len(recipes) + int(inline)
     if (status['stage'] != 'complete' or status['count'] != stages or status['done'] != stages
-            or status['engineCommit'] != commit or status['engineVersion'] != '0.9'
+            or status['engineCommit'] != commit or status['engineVersion'] != '0.10'
             or status['readoutSha256'] != seal['readoutSha256'] or not (source/'complete').is_file()):
         raise SystemExit('Check Engine build identity, stage count and sealed readout')
     print(json.dumps(status, indent=2))
@@ -57,6 +57,9 @@ def verify(mode, commit, run, *paths):
             print(json.dumps(receipt, indent=2))
         print(f"PASS {recipe.name}, {result['completedUpdates']} updates, same readout, "
               f"#12 {result['empiricalDetectorCorrection']}, AC {result['attenuationCorrection']}")
+        if 'setupReuse' in result:
+            print('Setup reuse', result['setupReuse'])
+            print('Setup seconds by phase', {k: round(v, 3) for k, v in result['setupSecondsByPhase'].items()})
         print(folder/'reconstruction.nii')
     print('PASS', stages, 'stage' if stages == 1 else 'stages')
 

@@ -1,4 +1,4 @@
-# HD I/O audit for Engine v0.9
+# HD I/O audit for Engine v0.10
 
 The [inventory](hd-io.csv) covers the 171 runtime entries and the Python drivers and modules. Regenerate it with `python3 tests/inventory_hd_io.py > docs/hd-io.csv`. A static call site may use a RAM buffer. The inventory does not measure Lustre wait time or actual I/O.
 
@@ -6,9 +6,24 @@ New standalone acquisitions pack TOF planes and bit-packed pre-PSF support into 
 
 ## Standalone file mode
 
-The coordinator reads the activity into FP64 memory once. It supplies the same array to singles preparation and the forward operator. The acquisition records its digest without persisting the emission raster. Directional tables and common manifests travel through MPI. On-the-fly rank diagnostics go into a single JSON file. The array store packs face blocks into one sequential, indexed stream per readout. The coordinator validates each detector block as it loads the first reconstruction. It keeps one observation set in RAM for sequential recipes with the same sealed readout, timing selection and timing support. Each stage verifies the readout manifest and checks the normalized measurement digest against the first stage. Changing the timing representation releases the previous set before setup and reloads the necessary blocks. The cache lasts for one MPI job. Each new job checks the original payloads again. The randoms background has its own packed inventory. With #3 and directional #12, the coordinator broadcasts the original attenuation samples and singles source points from RAM. Workers reuse the staged scanner descriptors and send ordered contributions by MPI. This creates no per-detector files.
+The coordinator holds the activity in FP64 memory for singles preparation and forward projection. MPI distributes the directional tables, scanner manifests and bound stage requests. Image broadcasts use the host MPI collective with bounded byte counts. The engine still sums corrections in rank order. Application byte counters describe logical delivery to ranks, independent of the physical network topology.
 
-The `measurementAccess` field in each reconstruction summary distinguishes a new observation load from reuse in memory. Backgrounds, correction data and metadata can still require reads. Reserve `--trace` for small numerical tests. It saves each update and retains the prediction blocks of a whole logical subset before writing them. The production memory estimate excludes those diagnostic copies.
+### One sealed readout per batch
+
+- File-mode acquisition writes the packed data for later use. For inline reconstruction it passes the same count arrays to the first recipe. This path checks the manifest, packed file sizes, in-memory count checksums and totals before normalizing in place. It does not reread the newly written count payload. A new ReQon job reads and verifies the saved payload. TOF planes and separate support data can still require reads.
+- In `summary.json`, `measurementAccess: loaded` means the first initialization of a representation. With `setupReuse.acquisitionHandoff` the counts came from the acquisition buffers. `resident` means previously verified, read-only rates and their digest were retained. The job checks the sealed identity at every stage. A different timing representation can require a new load.
+- The coordinator retains one post-loss randoms representation and the prepared scatter data when compatible. An uncorrected randoms recipe needs only a presence mask. A corrected recipe needs the actual rates. Survival factors are applied once to each newly prepared additive background.
+- A #12-off comparison checks structural support for every native bin. For non-TOF data an included positive randoms expectation at every positive observation in a group proves support for that group. Any other group still uses the original unit-image forward projection. The excluded signal audit is produced either way.
+
+### On-the-fly operators
+
+The job holds at most one rank-local set of directional endpoint weights, keyed by scanner, calibration, exact rank ranges and the ordered pair bytes. The shared arrays are read-only. Angular redistribution and crystal-dependent scaling bypass this endpoint cache. Each incompatible stage rebuilds its support, sensitivity and routing. The #12-off operator always uses geometric response.
+
+Consecutive non-TOF, non-redistributed recipes with the same linear operator and partition can reuse the eight local sensitivities and route links. Only iteration count, subset count or the additive #4 and #8 correction choices may differ. The original rank sum and grouping order are preserved. An identical subset schedule can also reuse the reduced sensitivities. Images, prediction buffers, correction ratios and unsupported-bin audits start fresh.
+
+Each summary's `setupReuse` records the decisions, the number of reused directional pairs and the number of native support projections. `setupSecondsByPhase` gives coordinator elapsed time including waits within reconstruction setup. The batch scanner and acquisition stages are separate. All reuse ends with the MPI job.
+
+Reserve `--trace` for small runs. It saves each update and retains the prediction blocks of a whole logical subset before writing them. The production memory estimate excludes these diagnostic copies.
 
 Temporary setup, native compilation, geometry metadata, any supplied attenuation map, results, timings and optional traces still involve file I/O. For stored projection, the existing V2 coefficient tree remains a dependency. See [saved geometry verification](stored.md) for its extra I/O and limits. The file-based changes leave prepared-stage readout storage compatible with prior versions.
 

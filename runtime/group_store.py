@@ -1,4 +1,5 @@
 """Persistent rank state shared by the resident and grouped execution paths."""
+import hashlib
 from time import perf_counter
 import numpy as np
 from forward import neighbors,addr
@@ -66,11 +67,12 @@ class RankStore:
             from fly import Fly
             self.fly=Fly(kernel.lib,st,tables,plan)
             if st.get('timed'):self.timing=self.fly
+        self.endpoints=self._shared_endpoints(getattr(args,'operator_cache',None))
         self.operators={}
         self.active=[]
         self.masks=[]
         self.io=dict(geometryLoads=0,geometryEntriesRead=0,geometryPayloadBytes=0,scannerReadBytes=0,
-                     scannerReadCalls=0,coefficientReadBytes=0,coefficientsComputed=0,coefficientComputeSeconds=0.,coefficientReadSeconds=0.,geometryLoadSeconds=0.,loadSeconds=0.)
+                     scannerReadCalls=0,coefficientReadBytes=0,coefficientsComputed=0,coefficientsReused=0,coefficientComputeSeconds=0.,coefficientReadSeconds=0.,geometryLoadSeconds=0.,loadSeconds=0.)
         if self.timing:self.io['decodedTimingPayloadBytes']=0
         self.accum=self.workspace[1][0] if args.threads==1 else self.workspace[2]
         self.kernel_lib=kernel.lib
@@ -78,6 +80,25 @@ class RankStore:
         self.keep_last=args.keep_last_group and mode=='conventional'
         self.held=None
         self.reusedGroups=0
+
+    def _shared_endpoints(self,cache):
+        """One rank's unscaled #12 weights, shared only inside this MPI batch."""
+        if cache is None:return None
+        # Angular redistribution can change the destination LORs. Crystal
+        # normalization acts on assigned channels and scales the weights in place.
+        if (self.fly is None or self.angular_rows or self.args.cache
+                or self.st['q'].get('crystalModel') or self.st.get('crystalChannels') is not None
+                or not self.plan.get('responseManifestSha256')):
+            cache.pop('directionalEndpoints',None)
+            return None
+        # A #12-off comparison uses its own direct operator. Keep the endpoint
+        # arrays for a subsequent matched recipe, without binding them here.
+        if self.direct:return None
+        key=(self.plan['geometryManifestSha256'],self.plan['responseManifestSha256'],
+             tuple(sorted(self.plan['dimensions'].items())),tuple(map(tuple,self.spans)))
+        if cache.get('directionalEndpoints',(None,))[0]!=key:
+            cache['directionalEndpoints']=(key,{})
+        return cache['directionalEndpoints'][1]
 
     def load(self,index,sub=None):
         if self.session is not None and index in self.operators:return self.operators[index]
@@ -102,7 +123,16 @@ class RankStore:
         if op is None:
             pairs=pair_data(segs,b-a)
             saved_mask=None if sub is None else self.masks[index]
-            op=Operator(self.kernel,pairs,self.plan['dimensions'],self.st['shape'],self.args.threads,self.workspace,saved_mask,self.direct)
+            endpoints=None
+            if self.endpoints is not None:
+                digest=hashlib.sha256(pairs).digest()
+                if index in self.endpoints:
+                    if self.endpoints[index][0]==digest:
+                        endpoints=self.endpoints[index][1]
+                    else:
+                        del self.endpoints[index]
+            op=Operator(self.kernel,pairs,self.plan['dimensions'],self.st['shape'],self.args.threads,
+                        self.workspace,saved_mask,self.direct,endpoints=endpoints)
             op.timing=self.timing
             op.time_slabs=[]
             if self.direct:
@@ -115,9 +145,17 @@ class RankStore:
                 if sub is None:
                     op.k.direct_support(len(pairs),self.nf,self.pos,
                         *map(addr,(pairs,op.factors,op.mask,op.mass,op.rect)))
+            elif endpoints is not None:
+                # Only the endpoint probabilities are shared. Rebind support,
+                # sensitivity, attenuation and all writable buffers per recipe.
+                op.prepare_support()
+                self.io['coefficientsReused']+=len(pairs)
             else:
                 res=op.coefficients(self.plan,(a,b),self.tables,self.plan['dimensions'],self.args.cache,
                                     self.args.coefs,self.args.build/'miphys_osem.so',sub,self.st.get('crystalChannels'))
+                if self.endpoints is not None:
+                    op.wa.flags.writeable=op.wb.flags.writeable=False
+                    self.endpoints[index]=(digest,(op.wa,op.wb))
                 self.io['coefficientReadBytes']+=res['loadedBytes']
                 self.io['coefficientsComputed']+=res['calculatedLORs']
                 self.io['coefficientComputeSeconds']+=res['computeSeconds']

@@ -1,4 +1,4 @@
-# MIPHYS Engine v0.9
+# MIPHYS Engine v0.10
 
 Simulate discrete PET measurements and reconstruct them with three-dimensional ordered-subsets expectation maximization (OSEM). Supply your own scanner, optional scene, source, acquisition settings and reconstruction recipes as separate files. The Engine builds execution plans locally. A Linux checkout with Python, a C++ compiler and MPI can run the examples without a website account or a saved system matrix.
 
@@ -10,7 +10,15 @@ Set acquisition effects in the settings file and corrections in each reconstruct
 
 Each [reconstruction recipe](docs/file-formats.md#reconstruction) sets its own positive integer iteration count and 1, 2, 4 or 8 subsets. Keep `"algorithm": "osem"` for every schedule. One subset gives MLEM. Existing 3 × 8 recipes work unchanged. To compare several recipes on one acquisition, repeat `--recon` with `acquisition.py` or `--settings` with `reqon.py`.
 
-All twelve HD effects are available across two compatible detector configurations. The geometric model can include #5 and #6. The directional #12 model includes efficiency losses and positioning, so it excludes those two switches. See the [parameter guide](docs/effects.md) for #1–12, model requirements and an executable combined test.
+All twelve HD effects are available across two compatible detector configurations. The geometric model can include #5 and #6. The directional #12 model includes efficiency losses and positioning, so it excludes those two switches. See the [parameter guide](docs/effects.md) for the acquisition and reconstruction fields.
+
+## Share setup across recipes
+
+Pass the recipes together to either entry point. Engine v0.10 keeps their order. A standalone acquisition with inline recipes passes counts and available backgrounds directly to reconstruction in RAM while saving the packed readout for independent use. A new ReQon job verifies the saved measurement before reuse.
+
+For on-the-fly projection, consecutive recipes with the same linear operator can reuse native sensitivities and detector routing. Changing the subset count regroups the eight native bins. Changing attenuation or the detector model rebuilds sensitivity. An intervening #12-off comparison can still leave the original directional weights available for #12-on reconstruction.
+
+Inspect `acquisitionEffects` in `batch-status.json` for the sealed acquisition. Each reconstruction's `summary.json` reports `setupReuse` and `setupSecondsByPhase`. See the [memory and I/O notes](docs/hd-io.md) for reuse limits. No new command-line switches are needed.
 
 ## Build on Linux
 
@@ -76,14 +84,14 @@ The example checks a two-recipe experiment. Match the number and order of `--rec
 
 ### Big Red 200
 
-Run from a clean v0.9 checkout with the ZIP in the parent directory. The [Slurm example](examples/br200-hd.sbatch) loads the site modules and builds on the compute node. It reads the ZIP directly, so skip manual unpacking for this workflow. Replace ACCOUNT with the allocation.
+Run from a clean v0.10 checkout with the ZIP in the parent directory. The [Slurm example](examples/br200-hd.sbatch) loads the site modules and builds on the compute node. It reads the ZIP directly, so skip manual unpacking for this workflow. Replace ACCOUNT with the allocation.
 
 ```bash
 bash examples/br200-hd.sbatch --check ../miphys-experiment-0.8.1.zip
 sbatch -A ACCOUNT examples/br200-hd.sbatch ../miphys-experiment-0.8.1.zip
 ```
 
-Engine v0.9 reads v0.8.1 exports directly. For a table touching a voxel volume with a known exterior material, read [support contact](docs/file-formats.md#support-contact). Supply the same optional `--support-background-cm-inv MU` after the ZIP in both commands. Without it, the strict separation check remains in effect.
+Engine v0.10 reads v0.8.1 exports directly. For a table touching a voxel volume with a known exterior material, read [support contact](docs/file-formats.md#support-contact). Supply the same optional `--support-background-cm-inv MU` after the ZIP in both commands. Without it, the strict separation check remains in effect.
 
 Confirm the export version, acquisition effects, grid, isotope, activity, expected or sampled counts, recipe order and memory estimate before submitting. For #3, check that the original attenuation dimensions and `affineMm` are present. They may differ from the emission grid. A failed export leaves any previous ZIP unchanged. See [attenuation geometry](docs/file-formats.md#attenuation-geometry) for details. The example requests 16 nodes with 48 ranks and 240 GiB per node for up to 8 hours. It launches a single MPI step for detector setup, acquisition and every exported reconstruction. The actual routing and memory check runs in MPI. Keep the ZIP and checkout unchanged through completion. Use separate checkouts for concurrent builds.
 

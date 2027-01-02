@@ -146,7 +146,7 @@ def read_manifest(folder, st, plan):
     return manifest
 
 
-def observations(folder, manifest, timing=None):
+def observations(folder, manifest, timing=None, generated=None):
     dims = manifest['identity']['dimensions']
     pos = dims['tangential'] * dims['axial']
     observed = {}
@@ -155,14 +155,30 @@ def observations(folder, manifest, timing=None):
     sampled = model is not None and model['settings']['poisson']
     dtype = np.dtype('<i8' if sampled else '<f8')
     signal = 0
+    if generated is not None:
+        # The index is already SHA-checked by read_manifest. Check published
+        # extents without an immediate full readback of the new count stream.
+        from miphys_array_store_v150 import INDEX
+        index=json.loads((folder/INDEX).read_bytes())['arrays']
+        extents={}
+        for item in manifest['blocks']:
+            entry=index[item['file']]
+            pack=entry['pack']
+            if Path(pack).name!=pack or entry['bytes']<=0 or entry['offset']<0:
+                raise ValueError('Invalid generated readout extent')
+            extents[pack]=max(extents.get(pack,0),entry['offset']+entry['bytes'])
+        if any((folder/name).stat().st_size!=size for name,size in extents.items()):
+            raise ValueError('Truncated generated readout')
     for item in manifest['blocks']:
         a,b = item['faces']
         if (not 0 <= a < b < dims['faces'] or (a,b) in observed
                 or item['file'] != block_name(a,b)):
             raise ValueError('Invalid matched detector block identity')
         path = folder/item['file']
-        # Verify the on-disk values before converting counts to rates.
-        if 'arrayIndexSha256' in manifest:
+        # Verify the original count bytes before converting in place to rates.
+        if generated is not None:
+            y=generated.pop((a,b))
+        elif 'arrayIndexSha256' in manifest:
             from miphys_array_store_v150 import load
             y = load(path, allow_pickle=False)
         else:
@@ -182,6 +198,6 @@ def observations(folder, manifest, timing=None):
                 raise ValueError(f'Count normalization produced nonfinite rates: {path}')
             y = rates
         observed[a,b] = y
-    if positive != manifest['positiveBins'] or signal != manifest['measuredSignal']:
+    if generated or positive != manifest['positiveBins'] or signal != manifest['measuredSignal']:
         raise ValueError('Matched detector block inventory differs from its acquisition totals')
     return observed

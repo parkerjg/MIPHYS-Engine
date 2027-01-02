@@ -30,9 +30,22 @@ def _validate(q):
                 or model.get('contract') != physics.CONTRACT
                 or model.get('settings') != physics.settings(model.get('settings'))):
             raise ValueError('Object scatter needs attenuation and a matched SSS+DSS model')
-        if flags.get('empiricalDetector') and model['settings']['mcEnergyApproximation'] != 1:
-            raise ValueError('Scatter with #12 requires explicit settings.mcEnergyApproximation = 1')
-        _energy(model)
+        # Replay must use the same energy acceptance as the measured detector,
+        # even when a recipe omits the detector correction.
+        acceptance = _energy(model)
+        if physics.energy_acceptance(511., *acceptance.values()) <= 0:
+            raise ValueError('Scatter requires finite acceptance at 511 keV')
+        for name in ('energyEfficiencyModel', 'crystalModel'):
+            if q.get(name) and _energy(q[name]) != acceptance:
+                raise ValueError('Scatter and ' + name + ' energy windows and resolutions differ')
+        if flags.get('empiricalDetector'):
+            from miphys_empirical_detector_v109 import descriptor
+            if model['settings']['mcEnergyApproximation'] != 1:
+                raise ValueError('Scatter with #12 requires explicit settings.mcEnergyApproximation = 1')
+            response = descriptor(q)
+            if (not response or acceptance['energyWindowKeV'] != response.get('windowKeV')
+                    or acceptance['energyResolutionFwhmPercentAt511'] != response.get('resolutionPercent')):
+                raise ValueError('Scatter and #12 energy windows and resolutions differ')
     if flags.get('rateEffects'):
         import miphys_rate_effects_v105 as rates
         if q.get('matchedRateVersion') != 1:
@@ -61,21 +74,9 @@ def configure(q, scanner, spec, src, device, args):
         if len(material['materials']) > 128:
             raise ValueError('Scatter supports up to 128 distinct material compositions')
         physics.materials(material['materials'])
-        acceptance = _energy(scatter)
-        if physics.energy_acceptance(511., *acceptance.values()) <= 0:
-            raise ValueError('Scatter requires finite acceptance at 511 keV')
-        for name in ('energyEfficiencyModel', 'crystalModel'):
-            if q.get(name) and _energy(q[name]) != acceptance:
-                raise ValueError('Scatter and ' + name + ' energy windows and resolutions differ')
-        if flags.get('empiricalDetector'):
-            from miphys_empirical_detector_v109 import descriptor
-            response = descriptor(q)
-            if (acceptance['energyWindowKeV'] != response['windowKeV']
-                    or acceptance['energyResolutionFwhmPercentAt511'] != response['resolutionPercent']):
-                raise ValueError('Scatter and #12 energy windows and resolutions differ')
         data = Path(physics.__file__).with_name('miphys_scatter_xsections_v94.json')
         model = dict(contract=physics.CONTRACT, settings=physics.settings(scatter.get('settings')),
-                     crossSectionsSha256=physics.digest(data), **acceptance,
+                     crossSectionsSha256=physics.digest(data), **_energy(scatter),
                      materialMap=material['materialMap'], materials=material['materials'])
         q.update(matchedScatterVersion=1, scatterModel=model)
         flags['scatter'] = True

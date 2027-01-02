@@ -21,12 +21,18 @@ def configure(q, scanner, spec, src, device, args):
 
 
 def enrich(q, scanner, acq, args):
-    if not q['acquisitionPhysics'].get('tof'):
+    flags = q['acquisitionPhysics']
+    if not flags.get('tof'):
         return
     model = q.get('tofModel') or {}
     if (q.get('savedTimingVersion') != 311 or not q.get('countStatisticsModel')
             or model != freeze(model.get('settings'), model.get('randomHalfWindowPs', 0)/1000, True)):
         raise ValueError('Invalid frozen TOF model')
+    # Compare in the units stored by freeze(), including #9 without #8.
+    if flags.get('randoms') or flags.get('rateEffects'):
+        window = (q.get('randomsModel') or {}).get('windowNs')
+        if type(window) not in (int, float) or model['randomHalfWindowPs'] != 1000 * window:
+            raise ValueError('Timing and singles coincidence windows differ')
     d = q['mergedProjectorV286']
     if d.get('onFlyPairs'):
         key = d.get('mpiRecipe') or d['geometryManifestSha256']

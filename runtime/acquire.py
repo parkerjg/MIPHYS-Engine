@@ -216,6 +216,7 @@ def acquire(args, wire):
         raise ValueError('Resident acquisition needs one complete span per rank')
     cache = settings.get('coefficientCache')
     options = SimpleNamespace(rank=wire.rank,threads=settings['threadsPerRank'], cache=cache,
+                              operator_cache=getattr(args,'operator_cache',None),
                               coefs='reuse' if cache else 'compute', build=args.build, keep_last_group=False)
     session = getattr(args, 'session', None)
     if session is not None:
@@ -307,6 +308,13 @@ def acquire(args, wire):
     if 'randoms' in receipt:
         from random_background import SavedRandoms
         background = SavedRandoms(st,plan)
+    handoff=getattr(args,'handoff',None)
+    if handoff is not None:
+        # Consume the gathered blocks in place. The ordinary packed readout
+        # is still written and sealed for independent reconstructions.
+        handoff['counts']={}
+        if background:handoff.update(background={},use_randoms=True)
+        if scatter is not None:handoff['scatter']=scatter
     face_blocks = background.blocks() if background else ((key,None) for key in sorted(set(blocks) | (scatter.bins.keys() if scatter else set())))
     max_expected_error=max_count_error=0.
     positive_timing_bins=0
@@ -380,6 +388,11 @@ def acquire(args, wire):
             max_expected_error=max(max_expected_error,err)
             max_count_error=max(max_count_error,raw_err)
         entries.append(dict(faces=[a,b], file=name, dataSha256=hashlib.sha256(y).hexdigest(),**support))
+        if handoff is not None:
+            handoff['counts'][a,b]=y
+            if random_rate is not None:
+                random_rate.flags.writeable=False
+                handoff['background'][a,b]=random_rate
         signal += int(y.sum(dtype=np.int64)) if y.dtype.kind == 'i' else float(y.sum())
         positive += int(np.count_nonzero(y))
     if writer is not None:
@@ -414,6 +427,7 @@ def acquire(args, wire):
            truthSha256=truth_sha, kernelSha256=digest(args.build/'miphys_osem.so'), sourceGridZYX=list(st['shape']), sourceFile=None if st['q'].get('nativeActivitySha256') else str(st['acq']/projected_source), projectedSourceSha256=projected_sha,
            attenuation=bool(st['attenuation']), attenuationFolder=str(st['attenuation'][0]) if st['attenuation'] else None,
            positiveBins=positive, measuredSignal=signal, seconds=perf_counter()-start))
+    if handoff is not None:handoff['generated_sha']=digest(args.out/'blocks.json')
     print(f'Complete matched readout: {positive:,} positive bins, signal {signal:.12g}, '
           f'{perf_counter()-start:.1f}s. {args.out}', flush=True)
 

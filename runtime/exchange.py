@@ -12,6 +12,7 @@ class Wire:
         self.lib=k=C.CDLL(str(path))
         r=C.c_int();n=C.c_int()
         k.move.argtypes=[C.c_void_p,C.c_uint64,C.c_int,C.c_int]
+        k.broadcast_image.argtypes=[C.c_void_p,C.c_uint64]
         k.post_receive.argtypes=[C.c_void_p,C.c_uint64,C.c_int]
         k.post_receive.restype=C.c_void_p
         k.finish_receive.argtypes=[C.c_void_p]
@@ -28,9 +29,12 @@ class Wire:
         n=np.empty(1,'u8');self.transfer(n,peer,False)
         raw=np.empty(int(n[0]),'u1');self.transfer(raw,peer,False);return raw
     def image(self,x):
-        if self.rank:self.transfer(x,0,False)
-        else:
-            for r in range(1,self.size):self.transfer(x,r,True)
+        if self.size==1:return
+        if not x.flags.c_contiguous or (self.rank and not x.flags.writeable):
+            raise ValueError('Invalid MPI image buffer')
+        if self.lib.broadcast_image(addr(x),x.nbytes):raise RuntimeError('Image broadcast failed')
+        # Account for logical deliveries, independent of the MPI transport.
+        self.bytes+=x.nbytes*(1 if self.rank else self.size-1)
     def post(self,arrays):
         pending=[]
         for peer,a in enumerate(arrays,1):
@@ -113,7 +117,7 @@ class InitialSupport:
 
 
 class Routes:
-    def __init__(self,wire,op,observed,background=None,use_randoms=False,rate=None,scatter=None,psf=None,ideal_support=None,measured_mask=None,defer_buffers=False):
+    def __init__(self,wire,op,observed,background=None,use_randoms=False,rate=None,scatter=None,psf=None,ideal_support=None,measured_mask=None,defer_buffers=False,prepared_links=None):
         self.wire=wire;self.observed=observed
         self.background=background;self.use_randoms=use_randoms
         self.psf=psf; self.ideal_support=ideal_support; self.unsupported_psf=[]
@@ -124,6 +128,24 @@ class Routes:
         self.comparison = None
         self.peers={};self.local=[];nf=op.nf;pos=op.pos
         self.pred={};self.ptr=np.zeros(nf*nf,np.uintp)
+        if prepared_links is not None:
+            self.local,self.peers=prepared_links
+        else:
+            self._connect(wire,op,observed,psf,nf,pos)
+        # One workspace, reused by every subset for both predictions and ratios.
+        self.mem_size=max(sum(l.size for l in self.local if l.sub==s) for s in range(8))
+        if not defer_buffers:self.mem=np.empty(self.mem_size)
+        self.tx=np.empty(max(sum(l.count for l in self.local if l.sub==s) for s in range(8)))
+        if not wire.rank:
+            self.maxwire=max(sum(l.count for l in links if l.sub==s) for links in self.peers.values() for s in range(8))
+            self.receive_sizes=[max(sum(l.count for l in self.peers[r] if l.sub==s) for s in range(8)) for r in range(1,wire.size)]
+            self.buffer_size=max(sum(v.size for k,v in observed.items() if sum(k)//2%8==s) for s in range(8))
+            if not defer_buffers:
+                self.rx=np.empty(self.maxwire)
+                self.incoming=[np.empty(size) for size in self.receive_sizes]
+                self.buffer=np.empty(self.buffer_size)
+
+    def _connect(self,wire,op,observed,psf,nf,pos):
         positive={k:y>0 for k,y in observed.items()} if not wire.rank else {}
         if psf is not None:
             from geometric_detector import route_support
@@ -153,18 +175,7 @@ class Routes:
                 links.append(link)
             if not wire.rank:self.peers[r]=links
             if r==wire.rank:self.local=links
-        # One workspace, reused by every subset for both predictions and ratios.
-        self.mem_size=max(sum(l.size for l in self.local if l.sub==s) for s in range(8))
-        if not defer_buffers:self.mem=np.empty(self.mem_size)
-        self.tx=np.empty(max(sum(l.count for l in self.local if l.sub==s) for s in range(8)))
-        if not wire.rank:
-            self.maxwire=max(sum(l.count for l in links if l.sub==s) for links in self.peers.values() for s in range(8))
-            self.receive_sizes=[max(sum(l.count for l in self.peers[r] if l.sub==s) for s in range(8)) for r in range(1,wire.size)]
-            self.buffer_size=max(sum(v.size for k,v in observed.items() if sum(k)//2%8==s) for s in range(8))
-            if not defer_buffers:
-                self.rx=np.empty(self.maxwire)
-                self.incoming=[np.empty(size) for size in self.receive_sizes]
-                self.buffer=np.empty(self.buffer_size)
+
     def start(self,sub):
         self.post_predictions(sub)
         self.clear_tiles(sub)
